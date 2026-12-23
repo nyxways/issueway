@@ -38,6 +38,15 @@ fn main() -> ExitCode {
         );
         return ExitCode::SUCCESS;
     }
+    if first == Some("update") {
+        return match commands::update(args.get(1..).unwrap_or_default()) {
+            Ok(output) => {
+                print!("{}", output.text);
+                ExitCode::SUCCESS
+            }
+            Err(message) => fail(&message),
+        };
+    }
     if first == Some("skill") {
         let root = repository().ok().map(|(root, _)| root);
         let args = args.into_iter().skip(1).collect();

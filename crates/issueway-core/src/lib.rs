@@ -11,6 +11,7 @@ pub mod json;
 pub mod merge;
 pub mod report;
 pub mod skill;
+pub mod update;
 
 pub use graph::{
     Filter, check, children, dependents, impact, is_under, next_number, prerequisites, progress,

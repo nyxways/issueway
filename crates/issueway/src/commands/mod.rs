@@ -5,6 +5,7 @@ mod change;
 mod check;
 mod skill;
 mod transfer;
+mod update;
 mod view;
 
 use crate::store::Store;
@@ -40,6 +41,7 @@ pub const USAGE: &str = "usage: issueway <command>
   import <dir>             (adds the files of an export)
   skill install|uninstall [--user] [--agent claude,codex,gemini,cursor,copilot,opencode,pi,omp] [--force]
   skill list [--user]      (the agent skill in this repository, or with --user in your home folder)
+  update [--check]         (replaces the program with the newest release)
 
 An issue is PREFIX-N; a bare N is in the project of the current folder.
 Projects: -p <prefix or folder, a, b or games/*> or -a for all. Without them, a project folder means that project, the root means all.
@@ -170,6 +172,14 @@ impl Args {
 /// What is wrong with the arguments or the files, as one message.
 pub fn skill(root: Option<&Path>, args: Vec<String>) -> Result<Output, String> {
     skill::run(root, Args::new(args)?)
+}
+
+/// Runs `update`, which needs no repository.
+///
+/// # Errors
+/// What is wrong with the arguments, the answer of the release or the installer, as one message.
+pub fn update(args: &[String]) -> Result<Output, String> {
+    update::run(args)
 }
 
 /// Runs one command; `root` is the top of the working tree and `folder` where in it the command is run.

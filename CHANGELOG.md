@@ -7,6 +7,10 @@ A change of the data format on the `issues` branch is marked **run `issueway mig
 
 ## [Unreleased]
 
+### Added
+
+- `update`, which replaces a copy from the install script with the newest release, and `update --check`.
+
 ## [0.1.0] - 2026-12-23
 
 ### Added

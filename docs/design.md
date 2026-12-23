@@ -80,9 +80,25 @@ Other changes are pushed after the command when the branch is on `origin`; `git 
 ## Commands
 
 `init`, `new`, `list`, `tree`, `search`, `show`, `ready`, `top`, `deps`, `blocks`, `log`, `start`, `move`, `set`, `edit`, `projects`, `tags`, `stat`,
-`check`, `sync`, `migrate`, `export`, `import`. `--json` on `list`, `ready`, `show`, `search`, `projects`.
+`check`, `sync`, `migrate`, `export`, `import`, `update`. `--json` on `list`, `ready`, `show`, `search`, `projects`.
 
 `skill` is below. Not in this version: web UI, comments, notifications.
+
+## Update
+
+`issueway update` replaces only a copy that the install scripts put there. The [dist](https://axodotdev.github.io/cargo-dist/) installers write an install receipt
+(`issueway/issueway-receipt.json` in `XDG_CONFIG_HOME`, else `%LOCALAPPDATA%` or `~/.config`), also with `install-updater = false`. A copy is theirs when it is in the
+`bin` folder of the folder the receipt names.
+
+- The newest version is the highest `vX.Y.Z` tag that `git ls-remote --tags` lists; pre-releases are not counted.
+- The install script of that release is run as the README says (`sh` with `curl`, or PowerShell with `irm`), into the folder of the receipt.
+- The running program is renamed to `*.old` first, because Windows does not let the script write over it, and is renamed back when the script fails or leaves no
+  program. On Windows the `.old` file can only be removed by the next `update`.
+
+With no receipt, one that cannot be read, or one of another copy, nothing is changed: a copy in cargo's `bin` folder is told the `cargo install --git` command, any
+other the releases page. `--check` asks for the newest release for every copy and changes nothing. Neither needs a repository.
+
+An install script run with `ISSUEWAY_DISABLE_UPDATE` or `ISSUEWAY_UNMANAGED_INSTALL` writes no receipt.
 
 ## Agent skill
 

@@ -31,6 +31,15 @@ cargo install --git https://github.com/NyxWays/issueway --locked
 
 git 2.31 or later is needed.
 
+## Update
+
+```sh
+issueway update            # or --check to only ask
+```
+
+A copy from the install script is replaced by the newest release. Any other copy is left as it is, and the command says how to update it. Version 0.1.0 has no
+`update`; run the install script again once.
+
 ## Quick start
 
 ```sh
@@ -145,6 +154,7 @@ A project's prefix is made from its folder name unless given; the first issue of
 | `check` | Finds problems in the issues and in `TODO(#...)` comments. |
 | `sync` | Exchanges changes with `origin`. |
 | `migrate` | Converts a branch of an older format. |
+| `update [--check]` | Updates a copy from the install script. |
 | `export DIR`, `import DIR` | Writes the files out and reads them back. |
 | `skill install`, `uninstall`, `list` | The agent skill in this repository, or with `--user` for you. |
 
