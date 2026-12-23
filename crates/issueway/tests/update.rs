@@ -124,7 +124,7 @@ impl Machine {
         ] {
             command.env_remove(name);
         }
-        let out = command
+        command
             .env("HOME", &self.home)
             .env("USERPROFILE", &self.home)
             .env("XDG_CONFIG_HOME", &self.config)
@@ -132,9 +132,18 @@ impl Machine {
             .env("GIT_CONFIG_GLOBAL", self.home.join("gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("NO_PROXY", "*")
-            .env("ISSUEWAY_INSTALLER_GITHUB_BASE_URL", &self.server)
-            .output()
-            .map_err(|e| e.to_string())?;
+            .env("ISSUEWAY_INSTALLER_GITHUB_BASE_URL", &self.server);
+        // WHY: a test that starts a process while this copy of the program is being written keeps it open for a moment, and Linux refuses to run it then
+        let mut tries = 0;
+        let out = loop {
+            match command.output() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 100 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                done => break done.map_err(|e| e.to_string())?,
+            }
+        };
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         } else {
