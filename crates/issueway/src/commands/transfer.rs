@@ -41,7 +41,7 @@ pub(crate) fn init(ctx: &Ctx, args: &Args) -> Result<Output, String> {
         path: config::FILE.to_owned(),
         text: config::INITIAL.to_owned(),
     };
-    store.commit(&[change], &format!("{SUBJECT}init"))?;
+    store.commit_from(None, &[change], &format!("{SUBJECT}init"))?;
     Ok(Output {
         text: "made the issues branch\n".to_owned(),
         notes,
@@ -212,7 +212,11 @@ pub(crate) fn migrate(ctx: &Ctx, args: &Args) -> Result<Output, String> {
             }),
     );
     let to = format::FORMAT;
-    store.commit(&changes, &format!("{SUBJECT}migrate to format {to}"))?;
+    store.commit_from(
+        Some(&head),
+        &changes,
+        &format!("{SUBJECT}migrate to format {to}"),
+    )?;
     Ok(Output {
         text: format!("migrated from format {found} to {to}\n"),
         notes: Vec::new(),

@@ -706,10 +706,22 @@ impl Store {
     /// # Errors
     /// `git` failed, or the branch was moved by someone else in the meantime (`conflict`): read again and retry.
     pub fn commit(&self, changes: &[Change], message: &str) -> Result<bool, String> {
-        let old = self.head();
-        match self.commit_on(old.as_deref(), changes, message, None)? {
+        self.commit_from(self.head().as_deref(), changes, message)
+    }
+
+    /// Commits `changes` on `old` (none: there is no branch yet) if the branch is still there.
+    ///
+    /// # Errors
+    /// `git` failed, or the branch is not at `old` (`conflict`).
+    pub fn commit_from(
+        &self,
+        old: Option<&str>,
+        changes: &[Change],
+        message: &str,
+    ) -> Result<bool, String> {
+        match self.commit_on(old, changes, message, None)? {
             Some(new) => {
-                self.move_ref(&new, old.as_deref())?;
+                self.move_ref(&new, old)?;
                 Ok(true)
             }
             None => Ok(false),

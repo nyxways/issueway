@@ -37,6 +37,8 @@ pub(crate) struct Branch<'a> {
     /// What is wrong with the files that are not issues.
     pub problems: Vec<String>,
     files: Vec<File>,
+    /// The commit all of this was read from.
+    head: Option<String>,
 }
 
 /// The folders of the code that one of the patterns matches.
@@ -76,8 +78,11 @@ fn folders(root: &Path, patterns: &[String]) -> Vec<String> {
 impl<'a> Branch<'a> {
     pub(crate) fn load(ctx: &Ctx<'a>) -> Result<Self, String> {
         let store = ctx.store;
-        let fresh = store.head().is_none();
-        let entries = store.entries()?;
+        let head = store.head();
+        let fresh = head.is_none();
+        let entries = head
+            .as_deref()
+            .map_or_else(|| Ok(Vec::new()), |at| store.entries_at(at))?;
         let config_text = match entries.iter().find(|e| e.path == config::FILE) {
             Some(entry) => store.read(&[entry.oid.as_str()])?.join(""),
             None if fresh => config::INITIAL.to_owned(),
@@ -123,6 +128,7 @@ impl<'a> Branch<'a> {
             issues,
             problems,
             files,
+            head,
         })
     }
 
@@ -372,10 +378,12 @@ pub(crate) fn transact<T>(
                 text: config::INITIAL.to_owned(),
             });
         }
-        match ctx
-            .store
-            .commit(&changes, &format!("{message}\n\n{}", at.trailers()))
-        {
+        // WHY: the commit goes on what the plan was made from; on the head of now, a change made since would be planned over.
+        match ctx.store.commit_from(
+            branch.head.as_deref(),
+            &changes,
+            &format!("{message}\n\n{}", at.trailers()),
+        ) {
             Ok(_) => return Ok(result),
             Err(e) if e.starts_with("conflict") => last = e,
             Err(e) => return Err(e),
