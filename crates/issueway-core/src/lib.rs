@@ -10,6 +10,7 @@ mod issue;
 pub mod json;
 pub mod merge;
 pub mod report;
+pub mod skill;
 
 pub use graph::{
     Filter, check, children, dependents, impact, is_under, next_number, prerequisites, progress,

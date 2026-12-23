@@ -3,6 +3,7 @@
 mod branch;
 mod change;
 mod check;
+mod skill;
 mod transfer;
 mod view;
 
@@ -37,6 +38,8 @@ pub const USAGE: &str = "usage: issueway <command>
   migrate                  (converts a branch of an older format)
   export <dir>             (writes the files of the branch)
   import <dir>             (adds the files of an export)
+  skill install|uninstall [--agent claude,codex,gemini,cursor,copilot,opencode,pi,omp] [--force]
+  skill list               (the agent skill in this repository)
 
 An issue is PREFIX-N; a bare N is in the project of the current folder.
 Projects: -p <prefix or folder, a, b or games/*> or -a for all. Without them, a project folder means that project, the root means all.
@@ -181,6 +184,9 @@ pub fn run(
         root,
         folder,
     };
+    if command == "skill" {
+        return skill::run(root, args);
+    }
     if command == "init" {
         return transfer::init(&ctx, &args);
     }

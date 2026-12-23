@@ -13,4 +13,5 @@ A change of the data format on the `issues` branch is marked **run `issueway mig
 - Several projects in one repository, each with its prefix and its own numbering (`PREFIX-N`); moves between projects keep the old name working.
 - Numbers that stay unique across clones: `new` publishes before it prints the name, and `sync` renumbers what was made offline.
 - Commands to list, show, search and relate issues, with `--json` output.
+- `skill install`, which adds an agent skill to the repository for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, OpenCode, pi and omp.
 - `check`, which also verifies `TODO(#PREFIX-N)` comments in the code.

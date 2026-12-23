@@ -3,7 +3,7 @@
 An issue tracker that needs only git. Issues are Markdown files on their own branch, `issues`, of your repository, so they are cloned, pushed and reviewed like
 everything else. It is made for repositories with several projects: each has its own prefix and numbers (`WEB-12`, `API-3`).
 
-- No server, no account. Nothing is added to your working tree.
+- No server, no account. Issues add nothing to your working tree.
 - Numbers stay unique across clones, also after offline work.
 - Plain text you can read and edit.
 
@@ -54,7 +54,27 @@ Several agents and people can work on one repository:
 - What an agent finds or puts off stays in the repository after its session ends.
 - `--json` and paged lists keep the output small.
 
-To have agents use it, add this to `AGENTS.md` or `CLAUDE.md`:
+### Skill
+
+```sh
+issueway skill install                   # for the agents whose folders are in the repository
+issueway skill install --agent claude,codex
+issueway skill list
+issueway skill uninstall
+```
+
+It writes the skill of your issueway version into the repository; commit it to share it. Run `install` again after an update. A file you changed is kept
+unless you give `--force`.
+
+| `--agent` | Folder |
+|---|---|
+| `claude` | `.claude/skills` |
+| `codex`, `gemini`, `cursor`, `pi` | `.agents/skills` |
+| `copilot`, `opencode`, `omp` | either of the two |
+
+### Instructions file
+
+Or add this to `AGENTS.md` or `CLAUDE.md`:
 
 ```md
 ## Issues
@@ -124,6 +144,7 @@ A project's prefix is made from its folder name unless given; the first issue of
 | `sync` | Exchanges changes with `origin`. |
 | `migrate` | Converts a branch of an older format. |
 | `export DIR`, `import DIR` | Writes the files out and reads them back. |
+| `skill install`, `uninstall`, `list` | The agent skill in this repository. |
 
 Kinds: `bug`, `design`, `feature`, `perf`, `research`, `debt`, `docs`, `tracking`. `--json` works on `list`, `ready`, `show`, `search` and `projects`.
 Long lists show 40 lines: `--limit`, `--offset`, `--all`.

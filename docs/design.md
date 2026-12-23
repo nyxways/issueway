@@ -82,4 +82,27 @@ Other changes are pushed after the command when the branch is on `origin`; `git 
 `init`, `new`, `list`, `tree`, `search`, `show`, `ready`, `top`, `deps`, `blocks`, `log`, `start`, `move`, `set`, `edit`, `projects`, `tags`, `stat`,
 `check`, `sync`, `migrate`, `export`, `import`. `--json` on `list`, `ready`, `show`, `search`, `projects`.
 
-Not in this version: web UI, comments, notifications.
+`skill` is below. Not in this version: web UI, comments, notifications.
+
+## Agent skill
+
+`skills/issueway/SKILL.md` ([Agent Skills](https://agentskills.io/specification): `name` and `description`) is built into the binary, so it matches the tool.
+`issueway skill install|uninstall|list` works on the working tree at the top of the repository, needs no `issues` branch and commits nothing. There is no user-level install.
+
+| Agent | Reads | Found by | Documentation |
+|---|---|---|---|
+| `claude` | `.claude/skills` | `.claude` | <https://code.claude.com/docs/en/skills> |
+| `codex` | `.agents/skills` | `.agents` | <https://developers.openai.com/codex/skills> |
+| `gemini` | `.agents/skills` | `.gemini` | <https://geminicli.com/docs/cli/skills/> |
+| `cursor` | `.agents/skills` | `.cursor` | <https://cursor.com/docs/context/skills> |
+| `copilot` | `.claude/skills` or `.agents/skills` | `.github/skills` | <https://docs.github.com/en/copilot/concepts/agents/about-agent-skills> |
+| `opencode` | `.claude/skills` or `.agents/skills` | `.opencode` | <https://opencode.ai/docs/skills/> |
+| `pi` | `.agents/skills` | `.pi` | <https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/skills.md> |
+| `omp` | `.claude/skills` or `.agents/skills` | `.omp` | <https://github.com/can1357/oh-my-pi/blob/main/docs/skills.md> |
+
+Without `--agent`, the agents are those whose folder is there. The fewest folders that serve them all are written, so a folder that several agents read is written once.
+`uninstall` without `--agent` covers both folders.
+
+The last line of an installed file names the version that wrote it and a checksum of the rest; line ends do not count. A file that matches its checksum is unchanged:
+an older one is updated and removed freely. A file that was changed, or one of a newer version, is replaced only with `--force`; a changed one is removed only with
+`--force`. When one file is refused, none is written or removed.
