@@ -19,7 +19,9 @@ fn put(dir: &Path, file: &str, text: &str) -> Result<(), String> {
 }
 
 fn make(dir: &Path, folder: &str) -> Result<(), String> {
-    std::fs::create_dir_all(dir.join(folder)).map_err(|e| e.to_string())
+    // WHY: a trailing `.` cannot be created outside Windows, so it is dropped from the path
+    let path: std::path::PathBuf = dir.join(folder).components().collect();
+    std::fs::create_dir_all(path).map_err(|e| e.to_string())
 }
 
 #[test]
