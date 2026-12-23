@@ -1,0 +1,121 @@
+# issueway
+
+An issue tracker that needs only git. Issues are Markdown files on their own branch, `issues`, of your repository, so they are cloned, pushed and reviewed like
+everything else. It is made for repositories with several projects: each has its own prefix and numbers (`WEB-12`, `API-3`).
+
+- No server, no account. Nothing is added to your working tree.
+- Numbers stay unique across clones, also after offline work.
+- Plain text you can read and edit.
+
+## Install
+
+Linux and macOS:
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/NyxWays/issueway/releases/latest/download/issueway-installer.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/NyxWays/issueway/releases/latest/download/issueway-installer.ps1 | iex"
+```
+
+Or take an archive for your system from the [releases](https://github.com/NyxWays/issueway/releases) and put `issueway` on your `PATH`; each archive has a checksum file.
+
+With Rust:
+
+```sh
+cargo install --git https://github.com/NyxWays/issueway --locked
+```
+
+git 2.31 or later is needed.
+
+## Quick start
+
+```sh
+issueway init
+issueway new --priority 2 --kind bug --area parser Crash on an empty file    # prints REPO-1
+issueway list
+issueway show 1
+git switch -c fix/empty-file
+issueway start 1
+issueway move 1 done
+issueway sync                                                                # with a remote
+```
+
+## Projects
+
+The root of the repository is a project (prefix `REPO`). Add others in `issues.toml`. To edit it, check the branch out, commit, and remove the checkout:
+
+```sh
+git worktree add ../issues-view issues
+# edit ../issues-view/issues.toml
+git -C ../issues-view commit -am "chore: add projects"
+git worktree remove ../issues-view
+```
+
+A command run in a project's folder means that project. At the root, lists cover all projects and `new` uses the root project. `-p` takes prefixes or folders
+(`-p WEB,API`, `-p 'apps/*'`); `-a` means all. An issue is `PREFIX-N`; a bare `N` is in the project of the current folder. In commits, documents and code write
+`#PREFIX-N` or `TODO(#PREFIX-N)`; `issueway check` verifies the `TODO`s.
+
+## issues.toml
+
+```toml
+format = 1                  # required; written by init
+default_prefix = "REPO"     # prefix of the root project
+
+[projects]
+discover = ["apps/*/*", "libs/*"]   # each matching folder is a project
+
+[projects."gateway"]
+path = "gateway"            # optional; the key is the path when it is left out
+prefix = "GW"
+
+[projects."apps/web/shop"]
+prefix = "SHOP"
+
+[priorities]                # optional: what 1..4 mean
+1 = "now"
+2 = "next"
+```
+
+A project's prefix is made from its folder name unless given; the first issue of a project writes it here, so it does not change later. Unknown keys are errors.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `init` | Makes the `issues` branch. |
+| `new <title> --priority 1..4 --kind K --area A` | Adds an issue. Also `-p`, `--parent`, `--waits-on`, `--tags`, `--refs`, `--why`, `--done`. |
+| `list`, `tree` | Issues that are not closed; filter with `--status`, `--priority`, `--area`, `--kind`, `--tag`, `--under`. |
+| `search <text>` | Searches titles and bodies. |
+| `show N`, `log N` | One issue; its history. |
+| `ready`, `top`, `deps N`, `blocks N` | What can be worked on, and what waits on what. |
+| `start N` | Records your branch and name (`git config issueway.user`, else `user.name`). |
+| `move N open\|waiting\|done\|dropped` | Changes the state. |
+| `move N -p PROJECT` | Moves to another project; the old name keeps working. |
+| `set N`, `edit N` | Changes fields or text. |
+| `projects`, `tags`, `stat` | Overviews. |
+| `check` | Finds problems in the issues and in `TODO(#...)` comments. |
+| `sync` | Exchanges changes with `origin`. |
+| `migrate` | Converts a branch of an older format. |
+| `export DIR`, `import DIR` | Writes the files out and reads them back. |
+
+Kinds: `bug`, `design`, `feature`, `perf`, `research`, `debt`, `docs`, `tracking`. `--json` works on `list`, `ready`, `show`, `search` and `projects`.
+Long lists show 40 lines: `--limit`, `--offset`, `--all`.
+
+## Remotes
+
+When `origin` has the `issues` branch, `new` publishes the issue before it prints the name, and other changes are pushed after the command. The first
+`issueway sync` publishes the branch. Offline work is kept and `sync` sends it, renumbering an issue whose number was taken. Nothing is force pushed.
+`git config issueway.push false` turns the automatic exchange off.
+
+## Versions
+
+`format` in `issues.toml` is the version of the data. A tool refuses a newer format (update issueway) and does not write an older one (run `issueway migrate`).
+`issueway --version` shows the format it writes.
+
+## License
+
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
