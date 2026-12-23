@@ -1,0 +1,29 @@
+[package]
+name = "issueway"
+description = "A git-only issue tracker for a repository with several projects: issues are files on their own branch."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+keywords = ["issue-tracker", "git", "monorepo", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+readme = "../../README.md"
+
+[lib]
+name = "issueway"
+path = "src/lib.rs"
+
+[[bin]]
+name = "issueway"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+# dist skips a package that is not published unless told otherwise.
+[package.metadata.dist]
+dist = true
+
+[dependencies]
+issueway-core = { path = "../issueway-core" }
