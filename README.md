@@ -44,6 +44,29 @@ issueway move 1 done
 issueway sync                                                                # with a remote
 ```
 
+## Use with coding agents
+
+Several agents and people can work on one repository:
+
+- `ready` gives work that is not blocked and not already started.
+- `start N` marks an issue as taken, with its branch.
+- `new` gives numbers that do not collide across clones.
+- What an agent finds or puts off stays in the repository after its session ends.
+- `--json` and paged lists keep the output small.
+
+To have agents use it, add this to `AGENTS.md` or `CLAUDE.md`:
+
+```md
+## Issues
+
+Tasks, bugs and put-off work are issues, kept with `issueway`.
+
+- Before choosing work: `issueway ready`. Before adding an issue: `issueway search <words>`.
+- Before working: create a branch, then `issueway start <N>`.
+- Something found on the way: `issueway new` at once, not a note for later.
+- A commit for an issue has the line `Refs: #PREFIX-N`; after the last one, `issueway move <N> done`.
+```
+
 ## Projects
 
 The root of the repository is a project (prefix `REPO`). Add others in `issues.toml`. To edit it, check the branch out, commit, and remove the checkout:
