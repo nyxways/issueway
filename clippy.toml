@@ -1,0 +1,14 @@
+# issueway-core is pure: files, the clock, the environment and processes belong to the issueway crate, which allows these with a comment that says why.
+disallowed-methods = [
+  { path = "std::fs::read", reason = "effects belong to the issueway crate" },
+  { path = "std::fs::read_to_string", reason = "effects belong to the issueway crate" },
+  { path = "std::fs::write", reason = "effects belong to the issueway crate" },
+  { path = "std::fs::File::open", reason = "effects belong to the issueway crate" },
+  { path = "std::fs::File::create", reason = "effects belong to the issueway crate" },
+  { path = "std::env::var", reason = "effects belong to the issueway crate" },
+  { path = "std::env::args", reason = "effects belong to the issueway crate" },
+  { path = "std::time::SystemTime::now", reason = "time is an input, not a call" },
+  { path = "std::time::Instant::now", reason = "time is an input, not a call" },
+  { path = "std::process::Command::new", reason = "effects belong to the issueway crate" },
+  { path = "std::process::exit", reason = "effects belong to the issueway crate" },
+]
