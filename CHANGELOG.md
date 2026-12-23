@@ -7,6 +7,8 @@ A change of the data format on the `issues` branch is marked **run `issueway mig
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-23
+
 ### Added
 
 - Issues kept as files on their own `issues` branch of a git repository, with data format 1.
@@ -15,3 +17,24 @@ A change of the data format on the `issues` branch is marked **run `issueway mig
 - Commands to list, show, search and relate issues, with `--json` output.
 - `skill install`, which adds an agent skill to the repository, or with `--user` to your home folder, for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, OpenCode, pi and omp.
 - `check`, which also verifies `TODO(#PREFIX-N)` comments in the code.
+
+### Commits
+
+#### Features
+
+- core: read, check and merge issues of projects with their own numbers (69c14b3)
+- cli: add the issueway command (c137c32)
+- cli: add skill install, list and uninstall for coding agents (ce1ee16)
+- cli: add --user to the skill commands (1076c89)
+
+#### Fixes
+
+- cli: commit on the state a change was planned from (d9f868d)
+
+#### Other
+
+- add the design, the usage and the contribution rules (55d6594)
+- check on Linux, Windows and macOS (084facc)
+- release binaries and installers through GitHub Releases (bf9a1f7)
+- describe use with coding agents (d3efcb4)
+- create the home folders of the skill tests on every system (a1febba)
