@@ -87,7 +87,8 @@ Other changes are pushed after the command when the branch is on `origin`; `git 
 ## Agent skill
 
 `skills/issueway/SKILL.md` ([Agent Skills](https://agentskills.io/specification): `name` and `description`) is built into the binary, so it matches the tool.
-`issueway skill install|uninstall|list` works on the working tree at the top of the repository, needs no `issues` branch and commits nothing. There is no user-level install.
+`issueway skill install|uninstall|list` works on the working tree at the top of the repository, needs no `issues` branch and commits nothing. With `--user` it works on
+the home folder instead, also outside a repository.
 
 | Agent | Reads | Found by | Documentation |
 |---|---|---|---|
@@ -102,6 +103,22 @@ Other changes are pushed after the command when the branch is on `origin`; `git 
 
 Without `--agent`, the agents are those whose folder is there. The fewest folders that serve them all are written, so a folder that several agents read is written once.
 `uninstall` without `--agent` covers both folders.
+
+With `--user`:
+
+| Agent | Reads | Found by (in the home folder) |
+|---|---|---|
+| `claude` | `~/.claude/skills` | `.claude` |
+| `codex` | `~/.agents/skills` | `.codex`, `.agents` |
+| `gemini` | `~/.agents/skills` | `.gemini` |
+| `cursor` | `~/.agents/skills` | `.cursor` |
+| `copilot` | `~/.agents/skills` | `.copilot` |
+| `opencode` | `~/.claude/skills` or `~/.agents/skills` | `.config/opencode` |
+| `pi` | `~/.agents/skills` | `.pi` |
+| `omp` | `~/.agents/skills` | `.omp` |
+
+When `CLAUDE_CONFIG_DIR` ([Claude Code](https://code.claude.com/docs/en/env-vars)) names another folder than `~/.claude`, it takes its place, and `opencode`,
+which does not follow it, uses `~/.agents/skills`.
 
 The last line of an installed file names the version that wrote it and a checksum of the rest; line ends do not count. A file that matches its checksum is unchanged:
 an older one is updated and removed freely. A file that was changed, or one of a newer version, is replaced only with `--force`; a changed one is removed only with

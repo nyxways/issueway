@@ -38,6 +38,17 @@ fn main() -> ExitCode {
         );
         return ExitCode::SUCCESS;
     }
+    if first == Some("skill") {
+        let root = repository().ok().map(|(root, _)| root);
+        let args = args.into_iter().skip(1).collect();
+        return match commands::skill(root.as_deref(), args) {
+            Ok(output) => {
+                print!("{}", output.text);
+                ExitCode::SUCCESS
+            }
+            Err(message) => fail(&message),
+        };
+    }
     let help = matches!(first, Some("help" | "--help" | "-h"));
     let (root, folder) = match repository() {
         Ok(found) => found,

@@ -38,8 +38,8 @@ pub const USAGE: &str = "usage: issueway <command>
   migrate                  (converts a branch of an older format)
   export <dir>             (writes the files of the branch)
   import <dir>             (adds the files of an export)
-  skill install|uninstall [--agent claude,codex,gemini,cursor,copilot,opencode,pi,omp] [--force]
-  skill list               (the agent skill in this repository)
+  skill install|uninstall [--user] [--agent claude,codex,gemini,cursor,copilot,opencode,pi,omp] [--force]
+  skill list [--user]      (the agent skill in this repository, or with --user in your home folder)
 
 An issue is PREFIX-N; a bare N is in the project of the current folder.
 Projects: -p <prefix or folder, a, b or games/*> or -a for all. Without them, a project folder means that project, the root means all.
@@ -164,6 +164,14 @@ impl Args {
     }
 }
 
+/// Runs `skill`, which also works outside a repository (`root` is none there).
+///
+/// # Errors
+/// What is wrong with the arguments or the files, as one message.
+pub fn skill(root: Option<&Path>, args: Vec<String>) -> Result<Output, String> {
+    skill::run(root, Args::new(args)?)
+}
+
 /// Runs one command; `root` is the top of the working tree and `folder` where in it the command is run.
 ///
 /// # Errors
@@ -184,9 +192,6 @@ pub fn run(
         root,
         folder,
     };
-    if command == "skill" {
-        return skill::run(root, args);
-    }
     if command == "init" {
         return transfer::init(&ctx, &args);
     }

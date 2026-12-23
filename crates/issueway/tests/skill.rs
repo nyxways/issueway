@@ -57,7 +57,6 @@ fn a_named_agent_gets_its_folder_at_the_top_of_the_repository() -> Result<(), St
     );
     assert!(dir.join(CLAUDE).is_file() && !dir.join(SHARED).exists());
     assert!(refused(&dir, "skill install --agent vim")?.contains("is not one of"));
-    assert!(refused(&dir, "skill install --user")?.contains("usage"));
     let listed = ok(&dir, "skill list")?;
     assert!(listed.contains(&format!("{CLAUDE}  current")), "{listed}");
     assert!(
@@ -112,5 +111,90 @@ fn uninstall_removes_the_skill_and_leaves_other_files() -> Result<(), String> {
     );
     assert!(dir.join(".agents/skills/issueway/notes.md").exists());
     assert!(ok(&dir, "skill uninstall")?.contains("not installed"));
+    Ok(())
+}
+
+/// The tool run in `dir` with `home` as the home folder, so that the real one is never touched.
+fn at_home(
+    dir: &Path,
+    home: &Path,
+    claude: Option<&Path>,
+    line: &str,
+) -> Result<(bool, String), String> {
+    let mut command = std::process::Command::new(TOOL);
+    command
+        .current_dir(dir)
+        .args(line.split_whitespace())
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env_remove("CLAUDE_CONFIG_DIR")
+        // so that `dir` is in no repository, though the folder of the tests may be
+        .env("GIT_CEILING_DIRECTORIES", env!("CARGO_TARGET_TMPDIR"));
+    if let Some(claude) = claude {
+        command.env("CLAUDE_CONFIG_DIR", claude);
+    }
+    let out = command.output().map_err(|e| e.to_string())?;
+    let said = if out.status.success() {
+        out.stdout
+    } else {
+        out.stderr
+    };
+    Ok((
+        out.status.success(),
+        String::from_utf8_lossy(&said).into_owned(),
+    ))
+}
+
+#[test]
+fn user_level_goes_to_the_home_folder_and_keeps_changed_files() -> Result<(), String> {
+    let base = scratch("skill-user")?;
+    let (home, out) = (base.join("home"), base.join("outside"));
+    make(&home, ".")?;
+    make(&out, ".")?;
+    let run = |line: &str| at_home(&out, &home, None, line);
+    let (ok_, said) = run("skill install --user")?;
+    assert!(!ok_ && said.contains("--agent"), "{said}");
+    let (ok_, said) = run("skill install")?;
+    assert!(!ok_ && said.contains("not a git repository"), "{said}");
+    for folder in [".claude", ".codex", ".copilot", ".config/opencode"] {
+        make(&home, folder)?;
+    }
+    assert_eq!(
+        run("skill install --user")?,
+        (
+            true,
+            format!("installed ~/{CLAUDE}\ninstalled ~/{SHARED}\n")
+        )
+    );
+    assert!(home.join(CLAUDE).is_file() && home.join(SHARED).is_file());
+    assert!(!out.join(".claude").exists() && !out.join(".agents").exists());
+    put(&home, CLAUDE, "mine\n")?;
+    for line in ["skill install --user", "skill uninstall --user"] {
+        let (ok_, said) = run(line)?;
+        assert!(!ok_ && said.contains("--force"), "{said}");
+    }
+    let (_, listed) = run("skill list --user")?;
+    assert!(
+        listed.contains(&format!("~/{CLAUDE}  changed  (claude, opencode)")),
+        "{listed}"
+    );
+    assert!(listed.contains(&format!("~/{SHARED}  current")), "{listed}");
+    assert_eq!(
+        run("skill uninstall --user --force")?,
+        (true, format!("removed ~/{CLAUDE}\nremoved ~/{SHARED}\n"))
+    );
+    Ok(())
+}
+
+#[test]
+fn user_level_follows_the_folder_claude_code_is_set_to() -> Result<(), String> {
+    let base = scratch("skill-user-moved")?;
+    let (home, moved) = (base.join("home"), base.join("claude-config"));
+    make(&home, ".")?;
+    make(&moved, ".")?;
+    let (ok_, said) = at_home(&base, &home, Some(&moved), "skill install --user")?;
+    assert!(ok_, "{said}");
+    assert!(moved.join("skills/issueway/SKILL.md").is_file());
+    assert!(!home.join(".claude").exists() && !home.join(".agents").exists());
     Ok(())
 }

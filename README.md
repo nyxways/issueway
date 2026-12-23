@@ -63,14 +63,16 @@ issueway skill list
 issueway skill uninstall
 ```
 
-It writes the skill of your issueway version into the repository; commit it to share it. Run `install` again after an update. A file you changed is kept
+It writes the skill of your issueway version into the repository; commit it to share it. With `--user`, `install`, `uninstall` and `list` use your home folder
+instead, for all your repositories. Run `install` again after an update. A file you changed is kept
 unless you give `--force`.
 
-| `--agent` | Folder |
-|---|---|
-| `claude` | `.claude/skills` |
-| `codex`, `gemini`, `cursor`, `pi` | `.agents/skills` |
-| `copilot`, `opencode`, `omp` | either of the two |
+| `--agent` | In the repository | With `--user` |
+|---|---|---|
+| `claude` | `.claude/skills` | `~/.claude/skills` (`CLAUDE_CONFIG_DIR` if set) |
+| `codex`, `gemini`, `cursor`, `pi` | `.agents/skills` | `~/.agents/skills` |
+| `copilot`, `omp` | either of the two | `~/.agents/skills` |
+| `opencode` | either of the two | either of the two |
 
 ### Instructions file
 
@@ -144,7 +146,7 @@ A project's prefix is made from its folder name unless given; the first issue of
 | `sync` | Exchanges changes with `origin`. |
 | `migrate` | Converts a branch of an older format. |
 | `export DIR`, `import DIR` | Writes the files out and reads them back. |
-| `skill install`, `uninstall`, `list` | The agent skill in this repository. |
+| `skill install`, `uninstall`, `list` | The agent skill in this repository, or with `--user` for you. |
 
 Kinds: `bug`, `design`, `feature`, `perf`, `research`, `debt`, `docs`, `tracking`. `--json` works on `list`, `ready`, `show`, `search` and `projects`.
 Long lists show 40 lines: `--limit`, `--offset`, `--all`.

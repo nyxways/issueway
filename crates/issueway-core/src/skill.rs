@@ -24,7 +24,17 @@ pub const AGENTS: &[Agent] = &[
     Agent::Omp,
 ];
 
-/// A folder of the repository that agents read skills from.
+/// The repository, or the home folder of the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    Project,
+    /// `claude_moved`: Claude Code's folder is set to another place than `~/.claude`, which other agents do not follow.
+    User {
+        claude_moved: bool,
+    },
+}
+
+/// A folder that agents read skills from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Folder {
     Claude,
@@ -34,7 +44,7 @@ pub enum Folder {
 pub const FOLDERS: &[Folder] = &[Folder::Claude, Folder::Shared];
 
 impl Folder {
-    /// Where the skill file is, from the top of the repository.
+    /// Where the skill file is, from the top of the repository or from the home folder.
     #[must_use]
     pub fn file(self) -> &'static str {
         match self {
@@ -65,24 +75,31 @@ impl Agent {
     }
 
     #[must_use]
-    pub fn reads(self, folder: Folder) -> bool {
-        match self {
-            Self::Claude => folder == Folder::Claude,
-            Self::Codex | Self::Gemini | Self::Cursor | Self::Pi => folder == Folder::Shared,
-            Self::Copilot | Self::OpenCode | Self::Omp => true,
+    pub fn reads(self, folder: Folder, scope: Scope) -> bool {
+        let claude = folder == Folder::Claude;
+        match (self, scope) {
+            (Self::Claude, _) => claude,
+            (Self::Codex | Self::Gemini | Self::Cursor | Self::Pi, _)
+            | (Self::Copilot | Self::Omp, Scope::User { .. })
+            | (Self::OpenCode, Scope::User { claude_moved: true }) => !claude,
+            (Self::Copilot | Self::OpenCode | Self::Omp, _) => true,
         }
     }
 
-    /// The folders of a repository that show the agent is used there.
+    /// The folders, in the repository or in the home folder, that show the agent is used there.
     #[must_use]
-    pub fn signs(self) -> &'static [&'static str] {
+    pub fn signs(self, scope: Scope) -> &'static [&'static str] {
+        let project = scope == Scope::Project;
         match self {
             Self::Claude => &[".claude"],
-            Self::Codex => &[".agents"],
+            Self::Codex if project => &[".agents"],
+            Self::Codex => &[".codex", ".agents"],
             Self::Gemini => &[".gemini"],
             Self::Cursor => &[".cursor"],
-            Self::Copilot => &[".github/skills"],
-            Self::OpenCode => &[".opencode"],
+            Self::Copilot if project => &[".github/skills"],
+            Self::Copilot => &[".copilot"],
+            Self::OpenCode if project => &[".opencode"],
+            Self::OpenCode => &[".config/opencode"],
             Self::Pi => &[".pi"],
             Self::Omp => &[".omp"],
         }
@@ -91,14 +108,14 @@ impl Agent {
 
 /// The fewest folders so that each of `agents` reads one of them.
 #[must_use]
-pub fn folders(agents: &[Agent]) -> Vec<Folder> {
+pub fn folders(agents: &[Agent], scope: Scope) -> Vec<Folder> {
     let mut found: Vec<Folder> = Vec::new();
     // WHY: an agent that reads one folder only decides first; the others then use what is there.
-    let one = |a: &&Agent| FOLDERS.iter().filter(|f| a.reads(**f)).count() == 1;
+    let one = |a: &&Agent| FOLDERS.iter().filter(|f| a.reads(**f, scope)).count() == 1;
     let (fixed, free): (Vec<&Agent>, Vec<&Agent>) = agents.iter().partition(one);
     for agent in fixed.into_iter().chain(free) {
-        if !found.iter().any(|f| agent.reads(*f))
-            && let Some(folder) = FOLDERS.iter().rev().find(|f| agent.reads(**f))
+        if !found.iter().any(|f| agent.reads(*f, scope))
+            && let Some(folder) = FOLDERS.iter().rev().find(|f| agent.reads(**f, scope))
         {
             found.push(*folder);
         }
@@ -175,14 +192,22 @@ mod tests {
     #[test]
     fn each_folder_is_written_once_and_only_when_an_agent_needs_it() {
         use Agent::{Claude, Codex, Copilot, Cursor, Gemini, Omp, OpenCode, Pi};
-        assert_eq!(folders(&[Claude]), [Folder::Claude]);
-        assert_eq!(folders(&[Codex, Gemini, Cursor]), [Folder::Shared]);
-        assert_eq!(folders(&[Copilot, OpenCode]), [Folder::Shared]);
-        assert_eq!(folders(&[Copilot, Claude, OpenCode]), [Folder::Claude]);
-        assert_eq!(folders(&[Pi, Omp]), [Folder::Shared]);
-        assert_eq!(folders(&[Omp, Claude]), [Folder::Claude]);
-        assert_eq!(folders(AGENTS), [Folder::Claude, Folder::Shared]);
-        assert!(folders(&[]).is_empty());
+        let project = |agents: &[Agent]| folders(agents, Scope::Project);
+        assert_eq!(project(&[Claude]), [Folder::Claude]);
+        assert_eq!(project(&[Codex, Gemini, Cursor]), [Folder::Shared]);
+        assert_eq!(project(&[Copilot, OpenCode]), [Folder::Shared]);
+        assert_eq!(project(&[Copilot, Claude, OpenCode]), [Folder::Claude]);
+        assert_eq!(project(&[Pi, Omp]), [Folder::Shared]);
+        assert_eq!(project(&[Omp, Claude]), [Folder::Claude]);
+        assert_eq!(project(AGENTS), [Folder::Claude, Folder::Shared]);
+        assert!(project(&[]).is_empty());
+
+        let user = |agents: &[Agent], claude_moved| folders(agents, Scope::User { claude_moved });
+        let both = [Folder::Claude, Folder::Shared];
+        assert_eq!(user(&[Claude, Copilot], false), both);
+        assert_eq!(user(&[Claude, Omp], false), both);
+        assert_eq!(user(&[Claude, OpenCode], false), [Folder::Claude]);
+        assert_eq!(user(&[Claude, OpenCode], true), both);
     }
 
     #[test]
