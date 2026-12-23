@@ -1,0 +1,32 @@
+# git-cliff: the list of commits of a version, added to its section of CHANGELOG.md before tagging (docs/release.md).
+# The entries a user reads are written by hand in that file.
+
+[changelog]
+body = """
+### Commits
+{% for group, commits in commits | group_by(attribute="group") %}
+#### {{ group | striptags | trim }}
+
+{% for commit in commits -%}
+- {% if commit.scope %}{{ commit.scope }}: {% endif %}{{ commit.message | split(pat="\n") | first | trim }} ({{ commit.id | truncate(length=7, end="") }})
+{% endfor -%}
+{% endfor %}
+"""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+protect_breaking_commits = true
+sort_commits = "oldest"
+tag_pattern = "v[0-9].*"
+# The number in the comment only orders the groups.
+commit_parsers = [
+    { footer = "^BREAKING[ -]CHANGE", group = "<!-- 0 -->Breaking changes and data format" },
+    { message = "^[a-z]+(\\([^)]*\\))?!:", group = "<!-- 0 -->Breaking changes and data format" },
+    { message = "^feat", group = "<!-- 1 -->Features" },
+    { message = "^fix", group = "<!-- 2 -->Fixes" },
+    { message = "^perf", group = "<!-- 3 -->Performance" },
+    { message = "^chore\\(release\\)", skip = true },
+    { message = ".*", group = "<!-- 4 -->Other" },
+]
