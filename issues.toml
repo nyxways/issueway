@@ -1,5 +1,6 @@
 # issueway settings. `format` is the version of what is written on this branch; every other key is optional.
 format = 2
+default_prefix = "REPO"
 #
 # default_prefix = "REPO"
 #
