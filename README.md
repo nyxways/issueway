@@ -68,7 +68,7 @@ issueway move GH-12 done                    # or dropped, open
 issueway publish 3                          # REPO-3 as a GitHub issue; again to update it
 ```
 
-`GH-12` also goes in `--waits-on`, `--refs` and `TODO(#GH-12)`. In a commit message write `#12`: it is the form GitHub links.
+`GH-12` also goes in `--waits-on` and `--refs`, and `TODO(#GH-N)` comments are checked. In a commit message write `#12`: it is the form GitHub links.
 
 ## Use with coding agents
 
