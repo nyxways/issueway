@@ -10,6 +10,8 @@ use std::process::Command;
 
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const USAGE: &str = "usage: issueway update [--check]";
+/// The kind of the install script.
+const SCRIPT: &str = if cfg!(windows) { "ps1" } else { "sh" };
 const PROGRAM: &str = if cfg!(windows) {
     "issueway.exe"
 } else {
@@ -82,52 +84,46 @@ fn by_hand(exe: &Path) -> String {
     format!("this copy was not installed by the install script, so it is left as it is\n{how}\n")
 }
 
-/// The install script of the release `version`, run as the README says to run it.
-fn installer(version: Version) -> Command {
+/// Saves the install script of the release `version` as `script`.
+fn download(version: Version, script: &Path) -> Command {
     // The same setting makes the script fetch its files from there.
     let server = std::env::var("ISSUEWAY_INSTALLER_GITHUB_BASE_URL")
         .unwrap_or_else(|_| "https://github.com".to_owned());
     let path = REPOSITORY.trim_start_matches("https://github.com");
-    let script = if cfg!(windows) { "ps1" } else { "sh" };
-    let url = format!("{server}{path}/releases/download/v{version}/issueway-installer.{script}");
+    let url = format!("{server}{path}/releases/download/v{version}/issueway-installer.{SCRIPT}");
+    let mut command = Command::new("curl");
+    if url.starts_with("https://") {
+        command.args(["--proto", "=https", "--tlsv1.2"]);
+    }
+    command.arg("-LsSf").arg("-o").arg(script).arg(url);
+    command
+}
+
+/// Runs the saved install script.
+// WHY: from a file and not from a pipe: Windows Defender blocks a program that starts PowerShell to run what it downloads.
+fn installer(script: &Path) -> Command {
     let mut command;
     if cfg!(windows) {
         command = Command::new("powershell");
         command
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-c"])
-            .arg("irm $env:ISSUEWAY_UPDATE_URL | iex")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
             // WHY: the modules of a newer PowerShell that started this break the older one.
             .env_remove("PSModulePath");
     } else {
-        let strict = if url.starts_with("https://") {
-            "--proto =https --tlsv1.2 "
-        } else {
-            ""
-        };
         command = Command::new("sh");
-        // WHY: a pipe from curl would end well when curl fails.
-        command.arg("-c").arg(format!(
-            "script=$(curl {strict}-LsSf \"$ISSUEWAY_UPDATE_URL\") || exit; printf '%s\\n' \"$script\" | sh"
-        ));
     }
-    command.env("ISSUEWAY_UPDATE_URL", url);
+    command.arg(script);
     command
 }
 
-/// Runs the script into the folder of the receipt; what it said when it did not end well.
-fn install(version: Version, receipt: &Receipt) -> Result<(), String> {
-    let mut command = installer(version);
-    command
-        .env("ISSUEWAY_INSTALL_DIR", &receipt.prefix)
-        // either would leave no receipt behind
-        .env_remove("ISSUEWAY_DISABLE_UPDATE")
-        .env_remove("ISSUEWAY_UNMANAGED_INSTALL");
-    if !receipt.modify_path {
-        command.env("ISSUEWAY_NO_MODIFY_PATH", "1");
-    }
-    let out = command
-        .output()
-        .map_err(|e| format!("cannot run the install script: {e}"))?;
+/// Runs `command`; what it said when it did not end well.
+fn finish(mut command: Command) -> Result<(), String> {
+    let out = command.output().map_err(|e| {
+        format!(
+            "cannot run {}: {e}",
+            command.get_program().to_string_lossy()
+        )
+    })?;
     if out.status.success() {
         return Ok(());
     }
@@ -140,6 +136,22 @@ fn install(version: Version, receipt: &Receipt) -> Result<(), String> {
         .join("\n"))
 }
 
+/// Runs the install script of the release `version` into the folder of the receipt; `script` is where it is saved meanwhile.
+fn install(version: Version, receipt: &Receipt, script: &Path) -> Result<(), String> {
+    let mut command = installer(script);
+    command
+        .env("ISSUEWAY_INSTALL_DIR", &receipt.prefix)
+        // either would leave no receipt behind
+        .env_remove("ISSUEWAY_DISABLE_UPDATE")
+        .env_remove("ISSUEWAY_UNMANAGED_INSTALL");
+    if !receipt.modify_path {
+        command.env("ISSUEWAY_NO_MODIFY_PATH", "1");
+    }
+    let done = finish(download(version, script)).and_then(|()| finish(command));
+    let _ = std::fs::remove_file(script);
+    done
+}
+
 /// Puts the new program where `exe` is. A running program cannot be written over on Windows but can be renamed, so it is moved aside first and put back when no
 /// new one took its place.
 fn replace(exe: &Path, version: Version, receipt: &Receipt) -> Result<(), String> {
@@ -148,7 +160,9 @@ fn replace(exe: &Path, version: Version, receipt: &Receipt) -> Result<(), String
     let _ = std::fs::remove_file(&aside);
     std::fs::rename(exe, &aside)
         .map_err(|e| format!("not updated: cannot rename {}: {e}", exe.display()))?;
-    let done = install(version, receipt).and_then(|()| {
+    // in the folder of the program, which no other user writes to
+    let script = exe.with_added_extension(format!("installer.{SCRIPT}"));
+    let done = install(version, receipt, &script).and_then(|()| {
         if exe.is_file() {
             Ok(())
         } else {
