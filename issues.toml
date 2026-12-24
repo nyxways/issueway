@@ -1,0 +1,13 @@
+# issueway settings. `format` is the version of what is written on this branch; every other key is optional.
+format = 2
+#
+# default_prefix = "REPO"
+#
+# [projects]
+# discover = ["apps/*", "libs/*"]
+#
+# [projects."apps/web"]
+# prefix = "WEB"
+#
+# [priorities]
+# 1 = "now"
