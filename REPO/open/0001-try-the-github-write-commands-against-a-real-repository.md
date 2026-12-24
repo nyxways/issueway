@@ -3,6 +3,7 @@ title: Try the GitHub write commands against a real repository
 priority: 2
 kind: research
 area: github
+refs: published:https://github.com/nyxways/issueway/issues/2
 ---
 
 ## Why
