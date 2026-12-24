@@ -7,9 +7,25 @@ A change of the data format on the `issues` branch is marked **run `issueway mig
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
 ### Added
 
 - `update`, which replaces a copy from the install script with the newest release, and `update --check`.
+
+### Commits
+
+#### Features
+
+- cli: add update for copies from the install script (a7a6056)
+
+#### Fixes
+
+- cli: run the install script of an update from a file (0f1f0ef)
+
+#### Other
+
+- run the copied program again while Linux holds it busy (471ef38)
 
 ## [0.1.0] - 2026-12-23
 
