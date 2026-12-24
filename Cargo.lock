@@ -26,14 +26,14 @@ dependencies = [
 
 [[package]]
 name = "issueway"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "issueway-core",
 ]
 
 [[package]]
 name = "issueway-core"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "toml_edit",
 ]
