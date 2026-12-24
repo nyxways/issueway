@@ -7,6 +7,16 @@ A change of the data format on the `issues` branch is marked **run `issueway mig
 
 ## [Unreleased]
 
+### Added
+
+- GitHub issues through the installed `gh`: `list --github`, `search --github`, `show GH-N`, `new --github`, `set`, `comment` and `move` on `GH-N`.
+- `publish`, which makes a GitHub issue of an issue and updates it when run again.
+- `GH-N` in `--waits-on` and `--refs`: `show` gives their state and `check` reports those that are closed.
+
+### Changed
+
+- Data format 2, in which `GH-N` names a GitHub issue and no project has the prefix `GH`: **run `issueway migrate`**.
+
 ## [0.1.1] - 2026-12-24
 
 ### Added

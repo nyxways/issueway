@@ -1,10 +1,10 @@
 //! The commands that show the issues.
 
 use super::branch::{Branch, Ctx};
-use super::{Args, Output, USAGE};
+use super::{Args, Output, USAGE, github as gh};
 use issueway_core::config::Project;
 use issueway_core::report::{self, Page};
-use issueway_core::{Filter, Issue, Kind, Status, json};
+use issueway_core::{Filter, Issue, Kind, Status, github, json};
 use std::fmt::Write as _;
 
 const PAGE: usize = 40;
@@ -16,10 +16,14 @@ fn lines(problems: &[String]) -> String {
     })
 }
 
-/// The `--json` output of issues; paging does not go with it.
-fn json_issues(issues: &[&Issue]) -> Output {
-    let all: Vec<String> = issues.iter().map(|i| json::issue(i, &[])).collect();
-    Output::from(format!("{}\n", json::array(&all)))
+/// The `--json` output of issues, and of the GitHub issues with them; paging does not go with it.
+fn json_issues(issues: &[&Issue], found: gh::Found) -> Output {
+    let mut all: Vec<String> = issues.iter().map(|i| json::issue(i, &[])).collect();
+    all.extend(found.objects);
+    Output {
+        notes: found.notes,
+        ..Output::from(format!("{}\n", json::array(&all)))
+    }
 }
 
 /// The page, when the output is not `--json`.
@@ -96,6 +100,18 @@ fn filter(branch: &Branch, args: &mut Args) -> Result<Filter, String> {
 pub(crate) fn list(ctx: &Ctx, mut args: Args, as_tree: bool) -> Result<Output, String> {
     let branch = Branch::load(ctx)?;
     let as_tree = args.flag("--tree") || as_tree;
+    let with_github = args.flag("--github");
+    let filters = [
+        "--status",
+        "--priority",
+        "--area",
+        "--kind",
+        "--tag",
+        "--under",
+    ];
+    if with_github && (as_tree || args.rest().iter().any(|a| filters.contains(&a.as_str()))) {
+        return Err("--github does not go with a tree or filters".to_owned());
+    }
     let filter = filter(&branch, &mut args)?;
     let (as_json, page) = page_or_json(&mut args, PAGE)?;
     args.nothing_else()?;
@@ -104,25 +120,35 @@ pub(crate) fn list(ctx: &Ctx, mut args: Args, as_tree: bool) -> Result<Output, S
     if filter.status.is_none() {
         shown.retain(|i| !i.status.closed());
     }
+    let found = if with_github {
+        gh::found(ctx, None)
+    } else {
+        gh::Found::default()
+    };
     if as_json {
-        return Ok(json_issues(&shown));
+        return Ok(json_issues(&shown, found));
     }
     let text = if as_tree {
         report::tree(&issues, &shown)
     } else {
         report::table(&shown)
     };
-    Ok(Output::from(format!(
-        "{}{}",
-        lines(&branch.problems),
-        report::paged(&text, page)
-    )))
+    Ok(Output {
+        notes: found.notes,
+        ..Output::from(format!(
+            "{}{}",
+            lines(&branch.problems),
+            report::paged(&format!("{text}{}", found.rows), page)
+        ))
+    })
 }
 
 pub(crate) fn search(ctx: &Ctx, mut args: Args) -> Result<Output, String> {
     let branch = Branch::load(ctx)?;
+    let with_github = args.flag("--github");
     let (as_json, page) = page_or_json(&mut args, PAGE)?;
-    let wanted = args.rest().join(" ").to_lowercase();
+    let text = args.rest().join(" ");
+    let wanted = text.to_lowercase();
     if wanted.is_empty() {
         return Err("usage: search <text>".to_owned());
     }
@@ -136,10 +162,19 @@ pub(crate) fn search(ctx: &Ctx, mut args: Args) -> Result<Output, String> {
     shown.retain(|i| {
         i.title.to_lowercase().contains(&wanted) || i.body.to_lowercase().contains(&wanted)
     });
+    let found = if with_github {
+        gh::found(ctx, Some(&text))
+    } else {
+        gh::Found::default()
+    };
     if as_json {
-        return Ok(json_issues(&shown));
+        return Ok(json_issues(&shown, found));
     }
-    Ok(Output::from(report::paged(&report::table(&shown), page)))
+    let rows = format!("{}{}", report::table(&shown), found.rows);
+    Ok(Output {
+        notes: found.notes,
+        ..Output::from(report::paged(&rows, page))
+    })
 }
 
 fn folder(project: &Project) -> &str {
@@ -228,12 +263,17 @@ pub(crate) fn stat(ctx: &Ctx, mut args: Args) -> Result<Output, String> {
 pub(crate) fn show(ctx: &Ctx, mut args: Args) -> Result<Output, String> {
     let as_json = args.flag("--json");
     let target = args.one("show <N> [--json]")?;
+    if let Some(number) = github::number(target) {
+        return gh::show(ctx, number, as_json);
+    }
     let branch = Branch::load(ctx)?;
     let id = branch.find(target, &args.projects)?;
     let issue = branch.full(&id)?;
+    let linked = gh::linked(ctx, &issue);
     if as_json {
-        let body = [("body", json::string(&issue.body))];
-        return Ok(Output::from(format!("{}\n", json::issue(&issue, &body))));
+        let mut extra = vec![("body", json::string(&issue.body))];
+        extra.extend(linked.map(|(_, objects)| ("github", objects)));
+        return Ok(Output::from(format!("{}\n", json::issue(&issue, &extra))));
     }
     let issues = branch.resolved();
     let mut out = format!(
@@ -246,6 +286,9 @@ pub(crate) fn show(ctx: &Ctx, mut args: Args) -> Result<Output, String> {
         let (closed, total) = issueway_core::progress(&issues, &id);
         let _ = writeln!(out, "\nSub-issues ({closed}/{total} closed):");
         out.push_str(&report::table(&below));
+    }
+    if let Some((text, _)) = linked {
+        out.push_str(&text);
     }
     Ok(Output::from(out))
 }

@@ -21,13 +21,15 @@ REPO/open/0001-slug.md
 WEB/working/0007-slug.md
 ```
 
+GitHub issues are not kept here (below); `GH-N` in `waits-on` or `refs` names one.
+
 States: open, working, waiting, done, dropped. An issue file is a front matter between `---` lines (`title`, `priority`, `kind`, `area`, and optionally `parent`,
 `tags`, `waits-on`, `refs`, `aliases`, `owner`, `branch`) and a Markdown body. Slugs keep letters of any language.
 
 ## issues.toml
 
 ```toml
-format = 1
+format = 2
 default_prefix = "REPO"
 
 [projects]
@@ -58,6 +60,10 @@ step `N -> N+1` to the migration chain (`issueway-core`, `format::STEPS`).
 - What is fetched is checked too: `new` and `sync` never write on top of a newer format.
 - Every commit of the branch has the trailer `Issueway-Version`.
 
+Format 2 gives `GH-N` a meaning. It is a new format, not only a new command: a 0.1 tool would take `waits-on: #GH-5` for an issue that does not exist, refuse to
+change the issue that has it, and could make a project `GH`; with format 2 it says to update. The step from 1 changes only the number, and refuses a branch that has
+issues of a project `GH`.
+
 ## Choosing a project
 
 - `-p` takes prefixes or paths, comma separated or repeated; a path may be a glob (`games/studio/*`).
@@ -80,9 +86,25 @@ Other changes are pushed after the command when the branch is on `origin`; `git 
 ## Commands
 
 `init`, `new`, `list`, `tree`, `search`, `show`, `ready`, `top`, `deps`, `blocks`, `log`, `start`, `move`, `set`, `edit`, `projects`, `tags`, `stat`,
-`check`, `sync`, `migrate`, `export`, `import`, `update`. `--json` on `list`, `ready`, `show`, `search`, `projects`.
+`check`, `sync`, `migrate`, `export`, `import`, `update`, `comment`, `publish`. `--json` on `list`, `ready`, `show`, `search`, `projects`.
 
-`skill` is below. Not in this version: web UI, comments, notifications.
+`skill` is below. Not in this version: web UI, comments on local issues, notifications.
+
+## GitHub issues
+
+GitHub issues are read and written through the installed `gh`, which has the login; issueway keeps no token and copies nothing of them to the branch. The repository is
+that of `origin`. `gh` formats its own answers (`--jq`), so no JSON is parsed here; control characters are removed from what it gives.
+
+- `GH-N` is a GitHub issue, and so `GH` is the prefix of no project: `new` and `check` name the line to add to `issues.toml`.
+- `list --github` adds the open issues, `search --github` those GitHub finds, open or closed (500 at most). The filters of `list` are of the branch and do not go
+  with it. When GitHub cannot be read, the local result is given and one line on stderr says why.
+- `show GH-N`, `new --github`, `set` (title and body), `comment` and `move` (`open` reopens, `done` closes as completed, `dropped` as not planned) act on GitHub only.
+- `GH-N` is taken by `--waits-on` and `--refs`. `show PREFIX-N` gives the state and title of those an issue names, else the names. `check` reports a waiting issue or a
+  `TODO(#GH-N)` that names one that is closed or not there; when GitHub cannot be asked it says so and does not fail. A waiting issue is moved by hand, as ever.
+- `publish PREFIX-N` makes a GitHub issue with the title and body and adds `published:<address>` to `refs`. With that ref, it writes the title and body over that
+  issue: what was changed there is lost, and its state stays. The mark keeps an ordinary link in `refs` from being written over. The branch is exchanged with `origin`
+  first; two clones that publish one issue at the same moment can still make two.
+- In a commit message write `#123`: it is the form GitHub links.
 
 ## Update
 

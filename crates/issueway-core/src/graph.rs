@@ -1,5 +1,6 @@
 //! What the issues say about each other: filters, the order of work, and what is wrong.
 
+use crate::github::is_github;
 use crate::id::{Id, same_prefix};
 use crate::issue::{Issue, Kind, Status};
 
@@ -243,7 +244,7 @@ pub fn check(issues: &[Issue]) -> Vec<(Id, String)> {
         for n in &issue.waits_on {
             if n.same(&issue.id) {
                 say("it waits on itself".to_owned());
-            } else if find(issues, n).is_none() {
+            } else if !is_github(n) && find(issues, n).is_none() {
                 say(format!("it waits on #{n}, which does not exist"));
             }
         }

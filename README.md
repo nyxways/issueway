@@ -4,6 +4,7 @@ An issue tracker that needs only git. Issues are Markdown files on their own bra
 everything else. It is made for repositories with several projects: each has its own prefix and numbers (`WEB-12`, `API-3`).
 
 - No server, no account. Issues add nothing to your working tree.
+- GitHub issues beside them, when you want: read, written and linked through `gh`.
 - Numbers stay unique across clones, also after offline work.
 - Plain text you can read and edit.
 
@@ -52,6 +53,22 @@ issueway start 1
 issueway move 1 done
 issueway sync                                                                # with a remote
 ```
+
+## GitHub issues
+
+With [`gh`](https://cli.github.com) installed and logged in, for the repository of `origin`:
+
+```sh
+issueway list --github                      # or: search <words> --github
+issueway show GH-12
+issueway new <title> --github --body-file body.md
+issueway set GH-12 --title <title>          # or --body-file
+issueway comment GH-12 <text>
+issueway move GH-12 done                    # or dropped, open
+issueway publish 3                          # REPO-3 as a GitHub issue; again to update it
+```
+
+`GH-12` also goes in `--waits-on`, `--refs` and `TODO(#GH-12)`. In a commit message write `#12`: it is the form GitHub links.
 
 ## Use with coding agents
 
@@ -116,7 +133,7 @@ A command run in a project's folder means that project. At the root, lists cover
 ## issues.toml
 
 ```toml
-format = 1                  # required; written by init
+format = 2                  # required; written by init
 default_prefix = "REPO"     # prefix of the root project
 
 [projects]
@@ -154,6 +171,8 @@ A project's prefix is made from its folder name unless given; the first issue of
 | `check` | Finds problems in the issues and in `TODO(#...)` comments. |
 | `sync` | Exchanges changes with `origin`. |
 | `migrate` | Converts a branch of an older format. |
+| `publish N` | Makes or updates the GitHub issue of N. |
+| `comment GH-N` | Comments on a GitHub issue. |
 | `update [--check]` | Updates a copy from the install script. |
 | `export DIR`, `import DIR` | Writes the files out and reads them back. |
 | `skill install`, `uninstall`, `list` | The agent skill in this repository, or with `--user` for you. |

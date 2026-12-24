@@ -4,6 +4,7 @@
 pub mod cache;
 pub mod config;
 pub mod format;
+pub mod github;
 mod graph;
 mod id;
 mod issue;

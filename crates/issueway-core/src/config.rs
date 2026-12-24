@@ -10,7 +10,7 @@ pub const ROOT_PREFIX: &str = "REPO";
 
 /// What `init` writes.
 pub const INITIAL: &str = r#"# issueway settings. `format` is the version of what is written on this branch; every other key is optional.
-format = 1
+format = 2
 #
 # default_prefix = "REPO"
 #

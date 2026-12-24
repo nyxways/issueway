@@ -2,6 +2,7 @@
 // WHY: test support runs git and the tool and writes files; each test file uses a part of it.
 #![allow(clippy::disallowed_methods, dead_code)]
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -68,8 +69,13 @@ pub struct Said {
 }
 
 pub fn run(dir: &Path, args: &[&str]) -> Result<Said, String> {
+    run_env(dir, args, &[])
+}
+
+pub fn run_env(dir: &Path, args: &[&str], envs: &[(&str, &OsStr)]) -> Result<Said, String> {
     let out = isolated(TOOL, dir)
         .args(args)
+        .envs(envs.iter().copied())
         .output()
         .map_err(|e| format!("issueway: {e}"))?;
     Ok(Said {

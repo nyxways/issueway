@@ -4,12 +4,12 @@
 #![allow(clippy::disallowed_methods)]
 
 use super::branch::{Branch, Ctx, transact};
-use super::{Args, Output};
+use super::{Args, Output, github as gh};
 use crate::remote::{self, Fetched, Pushed};
 use crate::store::{BRANCH, Change};
 use crate::sync;
 use issueway_core::report::SUBJECT;
-use issueway_core::{Id, Issue, Kind, Status, is_tag, next_number, slugify};
+use issueway_core::{Id, Issue, Kind, Status, github, is_tag, next_number, slugify};
 use std::path::Path;
 
 type Plan<T> = (Vec<Change>, String, T);
@@ -66,7 +66,7 @@ fn numbered(
     Ok((id, notes, false))
 }
 
-fn one_line(what: &str, text: &str) -> Result<String, String> {
+pub(crate) fn one_line(what: &str, text: &str) -> Result<String, String> {
     if text.contains(['\n', '\r']) {
         Err(format!("{what} is one line"))
     } else {
@@ -291,6 +291,12 @@ pub(crate) fn move_issue(ctx: &Ctx, mut args: Args) -> Result<Output, String> {
     };
     let status =
         Status::from_folder(status).ok_or_else(|| format!("status `{status}` is not known"))?;
+    if let Some(number) = github::number(target) {
+        if !waits_on.is_empty() {
+            return Err("a GitHub issue has no --waits-on".to_owned());
+        }
+        return gh::close_or_reopen(ctx, number, status);
+    }
     if status == Status::Working {
         return Err(format!("say who works on it: issueway start {target}"));
     }
@@ -310,11 +316,13 @@ pub(crate) fn move_issue(ctx: &Ctx, mut args: Args) -> Result<Output, String> {
                 issue.waits_on.clone_from(&old.waits_on);
             }
             let resolved = branch.resolved();
+            // WHY: whether a GitHub issue is closed is not asked here, so it is taken to be open.
             let unmet = resolved.iter().find(|i| i.id == id).is_some_and(|me| {
                 me.waits_on.iter().any(|n| {
-                    resolved
-                        .iter()
-                        .any(|o| o.id.same(n) && o.status != Status::Done)
+                    github::is_github(n)
+                        || resolved
+                            .iter()
+                            .any(|o| o.id.same(n) && o.status != Status::Done)
                 })
             });
             if status == Status::Open && unmet {
@@ -380,6 +388,13 @@ pub(crate) fn set(ctx: &Ctx, mut args: Args) -> Result<Output, String> {
     let tags = args.option("--tags")?;
     let waits_on = args.option("--waits-on")?;
     let target = args.one("set <N> [--title T] [--priority P] ...")?;
+    if let Some(number) = github::number(target) {
+        let local = [&priority, &kind, &area, &parent, &refs, &tags, &waits_on];
+        if local.iter().any(|v| v.is_some()) {
+            return Err("a GitHub issue takes --title and --body-file".to_owned());
+        }
+        return gh::set(ctx, number, title.as_deref(), body_file.as_deref());
+    }
     let text = transact(ctx, |branch| {
         let id = branch.find(target, &args.projects)?;
         let old = branch.full(&id)?;

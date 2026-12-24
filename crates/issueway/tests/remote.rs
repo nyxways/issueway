@@ -193,7 +193,7 @@ fn sync_merges_two_changes_of_one_issue_and_a_move() -> Result<(), String> {
     ok(&net.two, "sync")?;
     unreachable(&net.two)?;
     ok(&net.two, "set 1 --priority 1 --area mine")?;
-    let toml = "format = 1\ndefault_prefix = \"REPO\"\n[projects.\"lib\"]\n";
+    let toml = "format = 2\ndefault_prefix = \"REPO\"\n[projects.\"lib\"]\n";
     folder(&net.two, "lib")?;
     edit_branch(&net.two, "issues.toml", toml)?;
     assert_eq!(
@@ -265,7 +265,7 @@ fn the_setting_turns_the_exchange_off() -> Result<(), String> {
 #[test]
 fn a_newer_format_on_origin_is_not_written_over() -> Result<(), String> {
     let net = net("newer-origin")?;
-    edit_branch(&net.one, "issues.toml", "format = 2\n")?;
+    edit_branch(&net.one, "issues.toml", "format = 3\n")?;
     git(&net.one, &["push", "-q", "origin", "issues"])?;
     let newer = head(&net.origin)?;
     let mine = head(&net.two).or_else(|_| ok(&net.two, "list").and_then(|_| head(&net.two)))?;

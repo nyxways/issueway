@@ -78,6 +78,9 @@ fn prerequisite_line(
     out: &mut String,
 ) {
     let Some(issue) = issues.iter().find(|i| i.id.same(id)) else {
+        if depth > 0 && crate::github::is_github(id) {
+            let _ = writeln!(out, "{}{id}", "  ".repeat(depth));
+        }
         return;
     };
     let again = seen.contains(&issue.id);

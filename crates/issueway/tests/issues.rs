@@ -239,7 +239,7 @@ fn a_checkout_of_the_branch_follows_it_and_is_not_written_over() -> Result<(), S
 fn a_newer_format_is_refused_by_every_command() -> Result<(), String> {
     let dir = repo("newer")?;
     new(&dir, "One")?;
-    edit_branch(&dir, "issues.toml", "format = 2\nfrom_the_future = true\n")?;
+    edit_branch(&dir, "issues.toml", "format = 3\nfrom_the_future = true\n")?;
     let head = git(&dir, &["rev-parse", "issues"])?;
     for line in [
         "list",
@@ -257,7 +257,7 @@ fn a_newer_format_is_refused_by_every_command() -> Result<(), String> {
     ] {
         let said = refused(&dir, line)?;
         assert!(
-            said.contains("format 2") && said.contains("update issueway"),
+            said.contains("format 3") && said.contains("update issueway"),
             "{line}: {said}"
         );
     }
@@ -284,20 +284,21 @@ fn a_format_that_is_missing_or_invalid_is_an_error() -> Result<(), String> {
 }
 
 #[test]
-fn the_version_names_the_format_and_migrate_has_nothing_to_do_at_the_first() -> Result<(), String> {
+fn the_version_names_the_format_and_migrate_has_nothing_to_do_on_a_new_branch() -> Result<(), String>
+{
     let dir = repo("version")?;
     assert_eq!(
         ok(&dir, "--version")?,
         concat!(
             "issueway ",
             env!("CARGO_PKG_VERSION"),
-            " (writes format 1)\n"
+            " (writes format 2)\n"
         )
     );
     new(&dir, "One")?;
     assert_eq!(
         ok(&dir, "migrate")?,
-        "the issues branch already has format 1\n"
+        "the issues branch already has format 2\n"
     );
     Ok(())
 }

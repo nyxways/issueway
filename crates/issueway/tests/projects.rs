@@ -7,7 +7,7 @@ mod support;
 use std::path::PathBuf;
 use support::*;
 
-const CONFIG: &str = "format = 1
+const CONFIG: &str = "format = 2
 [projects]
 discover = [\"games/*/*\", \"modules/*\"]
 [projects.\"gameway\"]
@@ -38,7 +38,7 @@ fn init_makes_the_branch_once_with_the_format() -> Result<(), String> {
     let dir = repo("init")?;
     ok(&dir, "init")?;
     assert_eq!(files(&dir)?, "issues.toml");
-    assert!(show_branch(&dir, "issues.toml")?.contains("\nformat = 1\n"));
+    assert!(show_branch(&dir, "issues.toml")?.contains("\nformat = 2\n"));
     assert!(refused(&dir, "init")?.contains("already"));
     assert_eq!(git(&dir, &["status", "--short"])?, "");
     Ok(())
@@ -216,7 +216,7 @@ fn a_todo_in_the_code_names_an_open_issue_of_any_project() -> Result<(), String>
 #[test]
 fn an_unknown_key_in_the_settings_is_an_error() -> Result<(), String> {
     let dir = monorepo("keys")?;
-    edit_branch(&dir, "issues.toml", "format = 1\ncolour = 2\n")?;
+    edit_branch(&dir, "issues.toml", "format = 2\ncolour = 2\n")?;
     assert!(refused(&dir, "list")?.contains("unknown key colour"));
     Ok(())
 }

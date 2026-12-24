@@ -6,7 +6,7 @@ use super::Args;
 use crate::store::{Change, Store, TRACKING};
 use issueway_core::config::{self, Config, Project};
 use issueway_core::format::{self, Access};
-use issueway_core::{Id, Issue, split_path};
+use issueway_core::{Id, Issue, github, split_path};
 use std::path::Path;
 
 pub(crate) struct Ctx<'a> {
@@ -233,6 +233,12 @@ impl<'a> Branch<'a> {
             })
         };
         let project = project.ok_or("no such project; see: issueway projects")?;
+        if project.prefix.eq_ignore_ascii_case(github::PREFIX) {
+            return Err(format!(
+                "GH names GitHub issues; add to issues.toml on the issues branch:\n{}",
+                config::line_to_add(project)
+            ));
+        }
         let clashes = config::clashes(&self.projects, project);
         if clashes.is_empty() {
             return Ok(project.clone());
@@ -278,7 +284,10 @@ impl<'a> Branch<'a> {
         text.split(',')
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(|n| self.find(n, patterns))
+            .map(|n| match github::number(n) {
+                Some(number) => Ok(Id::new(github::PREFIX, number)),
+                None => self.find(n, patterns),
+            })
             .collect()
     }
 

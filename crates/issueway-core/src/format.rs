@@ -2,11 +2,13 @@
 //! rules of numbering, so that tools of different versions never mix on one repository.
 
 use crate::config;
+use crate::github;
+use crate::id::same_prefix;
 use crate::merge::Files;
 use toml_edit::{DocumentMut, value};
 
 /// The format this tool reads and writes.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 /// What a command is about to do with the branch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,8 +62,26 @@ pub struct Step {
     pub run: fn(&mut Files) -> Result<(), String>,
 }
 
-/// The chain of steps up to [`FORMAT`]. There is none yet: format 1 is the first.
-pub const STEPS: &[Step] = &[];
+/// Format 2: `GH-N` in `waits-on` and `refs` names a GitHub issue, so no project has the prefix `GH`.
+fn github_names(files: &mut Files) -> Result<(), String> {
+    let used = files.keys().any(|path| {
+        path.split_once('/')
+            .is_some_and(|(prefix, _)| same_prefix(prefix, github::PREFIX))
+    });
+    if used {
+        return Err(
+            "GH now names GitHub issues, and this branch has issues of a project GH; move them with the old issueway: issueway move GH-N -p <project>"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+/// The chain of steps up to [`FORMAT`].
+pub const STEPS: &[Step] = &[Step {
+    from: 1,
+    run: github_names,
+}];
 
 /// The files of format `from` as files of format `to`, one step after the other, with the new format written in `issues.toml`.
 ///

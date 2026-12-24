@@ -3,10 +3,10 @@
 #![allow(clippy::disallowed_methods)]
 
 use super::branch::{Branch, Ctx};
-use super::{Args, Output};
+use super::{Args, Output, github as gh};
 use crate::store::BRANCH;
-use issueway_core::config;
 use issueway_core::{Issue, Status};
+use issueway_core::{config, github};
 use std::fmt::Write as _;
 
 /// A file of the code that is larger than this is not looked through.
@@ -14,6 +14,17 @@ const LARGEST: u64 = 1 << 20;
 
 fn project_problems(branch: &Branch, problems: &mut Vec<String>) {
     let mut said = Vec::new();
+    for project in branch
+        .projects
+        .iter()
+        .filter(|p| p.prefix.eq_ignore_ascii_case(github::PREFIX))
+    {
+        problems.push(format!(
+            "{}: GH names GitHub issues; add to it:\n{}",
+            config::FILE,
+            config::line_to_add(project)
+        ));
+    }
     for project in &branch.projects {
         let clashes = config::clashes(&branch.projects, project);
         let prefix = project.prefix.to_uppercase();
@@ -71,6 +82,7 @@ fn todos(
     branch: &Branch,
     issues: &[Issue],
     problems: &mut Vec<String>,
+    named: &mut Vec<(String, u32)>,
 ) -> Result<(), String> {
     for name in ctx.store.code_files()? {
         let path = ctx.root.join(&name);
@@ -84,6 +96,10 @@ fn todos(
         let bare = config::project_at(&branch.projects, folder)
             .map_or(config::ROOT_PREFIX, |p| p.prefix.as_str());
         for (line, id) in issueway_core::todos(&text, bare) {
+            if github::is_github(&id) {
+                named.push((format!("{name}:{line}: TODO names"), id.number));
+                continue;
+            }
             let found = issues
                 .iter()
                 .find(|i| i.id.same(&id))
@@ -116,7 +132,17 @@ pub(crate) fn check(ctx: &Ctx, args: &Args) -> Result<Output, String> {
     project_problems(&branch, &mut problems);
     problems.extend(issueway_core::check(&issues).into_iter().map(|(_, p)| p));
     let notes = gone_branches(ctx, &issues, &mut problems)?;
-    todos(ctx, &branch, &issues, &mut problems)?;
+    let mut named: Vec<(String, u32)> = issues
+        .iter()
+        .flat_map(|i| {
+            i.waits_on
+                .iter()
+                .filter(|id| github::is_github(id))
+                .map(|id| (format!("{}: it waits on", i.path()), id.number))
+        })
+        .collect();
+    todos(ctx, &branch, &issues, &mut problems, &mut named)?;
+    let notes = notes + &gh::closed(ctx, &named, &mut problems);
     if problems.is_empty() {
         Ok(Output::from(format!(
             "{notes}issues: {} files, no problems\n",

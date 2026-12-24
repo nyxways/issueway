@@ -3,6 +3,7 @@
 mod branch;
 mod change;
 mod check;
+mod github;
 mod skill;
 mod transfer;
 mod update;
@@ -17,9 +18,11 @@ pub const USAGE: &str = "usage: issueway <command>
   init                     (makes the issues branch with an issues.toml)
   new <title> --priority 1|2|3|4 --kind bug|design|feature|perf|research|debt|docs|tracking --area <area>
       [-p <project>] [--parent N] [--waits-on N,M] [--tags a,b] [--refs a,b] [--why <text>] [--done <text>]
+  new <title> --github [--body-file F]   (a GitHub issue of origin)
   list [--status S] [--priority N] [--area A] [--kind K] [--tag T]... [--under N] [--tree] [--json]   (no --status: not closed)
+  list --github [--json]   (also the open GitHub issues; no filters)
   tree [the same filters]
-  search <text> [--json]   (titles and bodies)
+  search <text> [--github] [--json]   (titles and bodies)
   show <N> [--json]
   ready [--json]           (open issues that can be worked on now, with what each makes possible)
   top                      (the issues that make the most others possible)
@@ -31,6 +34,10 @@ pub const USAGE: &str = "usage: issueway <command>
   move <N> -p <project>    (to another project; the old name keeps working)
   set <N> [--body-file F] [--title T] [--priority P] [--kind K] [--area A] [--parent N|none] [--tags a,b] [--refs a,b] [--waits-on N,M]
   edit <N>                 (in $VISUAL or $EDITOR)
+  set GH-N [--title T] [--body-file F]
+  comment GH-N <text> | --body-file F
+  move GH-N open|done|dropped   (reopens or closes on GitHub)
+  publish <N>              (makes or updates the GitHub issue of N)
   projects [--json]        (each project with its folder and open issues)
   tags                     (the tags in use)
   stat [--days 7]          (counts by state, priority and kind, and what happened lately)
@@ -43,7 +50,7 @@ pub const USAGE: &str = "usage: issueway <command>
   skill list [--user]      (the agent skill in this repository, or with --user in your home folder)
   update [--check]         (replaces the program with the newest release)
 
-An issue is PREFIX-N; a bare N is in the project of the current folder.
+An issue is PREFIX-N; a bare N is in the project of the current folder. GH-N is a GitHub issue, read and written with gh.
 Projects: -p <prefix or folder, a, b or games/*> or -a for all. Without them, a project folder means that project, the root means all.
 Long lists show 40 lines (top: 10): --limit N, --offset N, --all.";
 
@@ -208,7 +215,16 @@ pub fn run(
     store.adopt()?;
     match command.as_str() {
         "help" | "--help" | "-h" => Ok(view::help(&ctx)),
-        "new" => change::new(&ctx, args),
+        "new" => {
+            let mut args = args;
+            if args.flag("--github") {
+                github::new(&ctx, args)
+            } else {
+                change::new(&ctx, args)
+            }
+        }
+        "comment" => github::comment(&ctx, args),
+        "publish" => github::publish(&ctx, &args),
         "list" => view::list(&ctx, args, false),
         "tree" => view::list(&ctx, args, true),
         "search" => view::search(&ctx, args),
