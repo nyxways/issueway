@@ -7,6 +7,8 @@ A change of the data format on the `issues` branch is marked **run `issueway mig
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 ### Added
 
 - `ISSUEWAY_USER` names who `start` records, so that sessions sharing a clone are told apart.
@@ -14,6 +16,12 @@ A change of the data format on the `issues` branch is marked **run `issueway mig
 ### Changed
 
 - `start` works on the default branch too. `git config issueway.branchPerIssue true` refuses it as before.
+
+### Commits
+
+#### Features
+
+- cli: let start work on the default branch and name sessions (e0d146e)
 
 ## [0.2.0] - 2026-12-24
 
