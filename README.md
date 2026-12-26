@@ -75,7 +75,7 @@ issueway publish 3                          # REPO-3 as a GitHub issue; again to
 Several agents and people can work on one repository:
 
 - `ready` gives work that is not blocked and not already started.
-- `start N` marks an issue as taken, with its branch.
+- `start N` marks an issue as taken, with its branch and who took it. Sessions that share a clone give each its own name in `ISSUEWAY_USER`.
 - `new` gives numbers that do not collide across clones.
 - What an agent finds or puts off stays in the repository after its session ends.
 - `--json` and paged lists keep the output small.
@@ -110,7 +110,7 @@ Or add this to `AGENTS.md` or `CLAUDE.md`:
 Tasks, bugs and put-off work are issues, kept with `issueway`.
 
 - Before choosing work: `issueway ready`. Before adding an issue: `issueway search <words>`.
-- Before working: create a branch, then `issueway start <N>`.
+- Before working: `issueway start <N>`.
 - Something found on the way: `issueway new` at once, not a note for later.
 - A commit for an issue has the line `Refs: #PREFIX-N`; after the last one, `issueway move <N> done`.
 ```
@@ -163,7 +163,7 @@ A project's prefix is made from its folder name unless given; the first issue of
 | `search <text>` | Searches titles and bodies. |
 | `show N`, `log N` | One issue; its history. |
 | `ready`, `top`, `deps N`, `blocks N` | What can be worked on, and what waits on what. |
-| `start N` | Records your branch and name (`git config issueway.user`, else `user.name`). |
+| `start N` | Records your branch and name (`ISSUEWAY_USER`, else `git config issueway.user`, else `user.name`). |
 | `move N open\|waiting\|done\|dropped` | Changes the state. |
 | `move N -p PROJECT` | Moves to another project; the old name keeps working. |
 | `set N`, `edit N` | Changes fields or text. |
@@ -179,6 +179,14 @@ A project's prefix is made from its folder name unless given; the first issue of
 
 Kinds: `bug`, `design`, `feature`, `perf`, `research`, `debt`, `docs`, `tracking`. `--json` works on `list`, `ready`, `show`, `search` and `projects`.
 Long lists show 40 lines: `--limit`, `--offset`, `--all`.
+
+## A branch for each issue
+
+`start` works on any branch, the default one too. To require a branch other than the default one:
+
+```sh
+git config issueway.branchPerIssue true
+```
 
 ## Remotes
 

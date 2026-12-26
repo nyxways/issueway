@@ -81,7 +81,10 @@ Other changes are pushed after the command when the branch is on `origin`; `git 
 
 ## People
 
-`start` records `owner`: `git config issueway.user`, else `user.name`. It records the branch; the worktree path is not stored in the issue.
+`start` records `owner`: `ISSUEWAY_USER`, else `git config issueway.user`, else `user.name`. It records the branch; the worktree path is not stored in the issue.
+
+`start` takes any branch but `issues`. With `git config issueway.branchPerIssue true` it also refuses the default branch. The setting is of the clone and is not
+written on the branch, so it does not change the format.
 
 ## Commands
 

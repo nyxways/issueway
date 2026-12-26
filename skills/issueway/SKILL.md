@@ -15,7 +15,7 @@ An issue is `PREFIX-N`. A bare `N` is in the project of the current folder.
 issueway ready                  # open issues that can be worked on now
 issueway search <words>         # titles and bodies
 issueway show <N>
-issueway start <N>              # on a branch other than the default one
+issueway start <N>              # says you work on it
 issueway new <title> --priority 1|2|3|4 --kind bug|design|feature|perf|research|debt|docs|tracking --area <area> [--why <text>] [--done <text>]
 issueway move <N> done          # or open, waiting (--waits-on N,M), dropped
 issueway set <N> [--body-file <file>] [--priority P] [--waits-on N,M]
@@ -44,7 +44,8 @@ issueway publish <N>                # makes or updates the GitHub issue of a loc
 ## Rules
 
 - Before choosing work: `issueway ready`. Before adding an issue: `issueway search <words>`.
-- Before working: create a branch, then `issueway start <N>`. Do not take an issue someone else has started.
+- Before working: `issueway start <N>`; if it asks for another branch, make one first. Do not take an issue someone else has started.
+- Other sessions may work in this clone: set `ISSUEWAY_USER` to a name of your own for `start`, the same for the whole session.
 - Something found on the way, or put off: `issueway new` at once, not a note for later.
 - A commit for an issue has the line `Refs: #PREFIX-N`. After the last one: `issueway move <N> done`.
 - A `TODO` in code names its issue: `TODO(#PREFIX-N)`.

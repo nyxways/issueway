@@ -2,6 +2,7 @@
 
 mod support;
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use support::*;
 
@@ -42,8 +43,22 @@ fn start_records_the_branch_and_the_owner_and_no_path() -> Result<(), String> {
 }
 
 #[test]
-fn start_refuses_the_default_branch_and_a_missing_one() -> Result<(), String> {
+fn start_works_on_the_default_branch_and_tells_sessions_apart() -> Result<(), String> {
+    let dir = repository("start-default")?;
+    assert_eq!(ok(&dir, "start 1")?, "REPO-1 -> working on master (test)\n");
+    let other = [("ISSUEWAY_USER", OsStr::new("session-2"))];
+    let said = run_env(&dir, &["start", "1"], &other)?;
+    assert!(!said.ok && said.err.contains("--take"), "{}", said.err);
+    let said = run_env(&dir, &["start", "1", "--take"], &other)?;
+    assert_eq!(said.out, "REPO-1 -> working on master (session-2)\n");
+    assert!(refused(&dir, "start 2 --branch issues")?.contains("not a branch to work"));
+    Ok(())
+}
+
+#[test]
+fn start_with_a_branch_per_issue_refuses_the_default_branch() -> Result<(), String> {
     let dir = repository("start-refused")?;
+    git(&dir, &["config", "issueway.branchPerIssue", "true"])?;
     let said = refused(&dir, "start 1")?;
     assert!(
         said.contains("`master`") && said.contains("git worktree add"),

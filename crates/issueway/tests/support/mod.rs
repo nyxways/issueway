@@ -26,6 +26,7 @@ fn isolated(program: &str, dir: &Path) -> Command {
             Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-git-config"),
         )
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("ISSUEWAY_USER")
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE");
     command

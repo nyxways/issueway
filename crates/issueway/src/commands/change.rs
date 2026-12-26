@@ -206,11 +206,15 @@ fn work_branch(
     };
     let name =
         name.ok_or("there is no branch here (the checkout is detached); give --branch <name>")?;
+    // WHY: many repositories work straight on the default branch; a branch for each issue is a rule a clone asks for.
     let is_default = match store.remote_default() {
         Some(default) => name == default,
         None => name == "main" || name == "master",
     };
-    if is_default || name == BRANCH {
+    let own_branch = store
+        .config("issueway.branchPerIssue")
+        .is_some_and(|v| ["true", "yes", "on", "1"].contains(&v.to_ascii_lowercase().as_str()));
+    if name == BRANCH || (own_branch && is_default) {
         return Err(format!(
             "`{name}` is not a branch to work on an issue in; make one first: git worktree add ../work -b <branch>, and run start there"
         ));
@@ -237,9 +241,11 @@ pub(crate) fn start(ctx: &Ctx, mut args: Args) -> Result<Output, String> {
     let worktree_flag = args.option("--worktree")?;
     let target = args.one("start <N> [--branch B] [--worktree PATH] [--take]")?;
     let name = work_branch(ctx, branch_flag, worktree_flag.as_deref())?;
-    let owner = ctx
-        .store
-        .config("issueway.user")
+    // WHY: sessions that share a clone and a branch are told apart only by this name.
+    let owner = std::env::var("ISSUEWAY_USER")
+        .ok()
+        .filter(|name| !name.trim().is_empty())
+        .or_else(|| ctx.store.config("issueway.user"))
         .or_else(|| ctx.store.config("user.name"))
         .ok_or("say who you are: git config issueway.user <name>")?;
     let (id, text) = transact(ctx, |branch| {
