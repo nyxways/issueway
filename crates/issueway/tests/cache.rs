@@ -29,17 +29,24 @@ fn a_file_is_read_once_and_a_damaged_cache_is_made_again() -> Result<(), String>
     }
     let store = Store::new(&dir);
     reads(&store, &dir, "list")?;
-    // issues.toml is read by every command
-    assert_eq!(reads(&store, &dir, "list")?, 1);
+    assert_eq!(reads(&store, &dir, "list")?, 0);
     ok(&dir, "set 3 --priority 1")?;
-    // the changed file and no other
+    // issues.toml, which is read for a new commit, and the changed file
     assert_eq!(reads(&store, &dir, "list")?, 2);
-    assert_eq!(reads(&store, &dir, "list")?, 1);
+    assert_eq!(reads(&store, &dir, "list")?, 0);
     let cache = dir.join(".git").join("issueway-cache");
     for damaged in ["", "not a cache\n", "issueway-cache 1\nend 0\n"] {
         std::fs::write(&cache, damaged).map_err(|e| e.to_string())?;
-        assert_eq!(reads(&store, &dir, "list")?, 6, "{damaged:?}");
+        assert_eq!(reads(&store, &dir, "list")?, 5, "{damaged:?}");
+        assert_eq!(reads(&store, &dir, "list")?, 0);
+    }
+    let listing = dir.join(".git").join("issueway-listing");
+    let good = std::fs::read_to_string(&listing).map_err(|e| e.to_string())?;
+    for damaged in [String::new(), good.replace("open", "done")] {
+        std::fs::write(&listing, damaged).map_err(|e| e.to_string())?;
         assert_eq!(reads(&store, &dir, "list")?, 1);
+        let now = std::fs::read_to_string(&listing).map_err(|e| e.to_string())?;
+        assert_eq!(now, good);
     }
     Ok(())
 }

@@ -4,6 +4,7 @@
 
 use super::Args;
 use crate::store::{Change, Store, TRACKING};
+use issueway_core::cache::Listing;
 use issueway_core::config::{self, Config, Project};
 use issueway_core::format::{self, Access};
 use issueway_core::{Id, Issue, github, split_path};
@@ -78,28 +79,26 @@ fn folders(root: &Path, patterns: &[String]) -> Vec<String> {
 impl<'a> Branch<'a> {
     pub(crate) fn load(ctx: &Ctx<'a>) -> Result<Self, String> {
         let store = ctx.store;
-        let head = store.head();
+        let head = store.first_head();
         let fresh = head.is_none();
-        let entries = head
+        let listing = head
             .as_deref()
-            .map_or_else(|| Ok(Vec::new()), |at| store.entries_at(at))?;
-        let config_text = match entries.iter().find(|e| e.path == config::FILE) {
-            Some(entry) => store.read(&[entry.oid.as_str()])?.join(""),
-            None if fresh => config::INITIAL.to_owned(),
-            None => String::new(),
+            .map_or_else(|| Ok(Listing::default()), |at| store.listing(at))?;
+        let config_text = if fresh {
+            config::INITIAL.to_owned()
+        } else {
+            listing.config
         };
         // WHY: before the rest is read: a newer format may hold what is not known here.
         format::gate(format::of(&config_text)?, format::FORMAT, Access::Read)?;
         let config = Config::parse(&config_text)?;
         let projects = config.projects(&folders(ctx.root, &config.discover));
-        let files: Vec<File> = entries
-            .iter()
-            .filter_map(|e| {
-                split_path(&e.path).map(|(id, _, _)| File {
-                    path: e.path.clone(),
-                    oid: e.oid.clone(),
-                    id,
-                })
+        let files: Vec<File> = listing
+            .files
+            .into_iter()
+            .filter_map(|(oid, path)| {
+                let (id, _, _) = split_path(&path)?;
+                Some(File { path, oid, id })
             })
             .collect();
         let tree: Vec<&str> = files.iter().map(|f| f.oid.as_str()).collect();

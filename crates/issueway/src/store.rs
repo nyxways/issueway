@@ -3,15 +3,15 @@
 // WHY: this is a driver; it runs `git` and reads files.
 #![allow(clippy::disallowed_methods)]
 
-use issueway_core::cache::{self, Summary};
+use issueway_core::cache::{self, Listing, Summary};
 use issueway_core::format::{self, Access};
 pub use issueway_core::merge::Change;
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// The branch that holds the issues and nothing else: it has no history in common with the code.
 pub const BRANCH: &str = "issues";
@@ -111,6 +111,56 @@ pub struct Store {
     blobs: AtomicUsize,
     /// The folder of the repository that its worktrees share, when it is known.
     common_dir: OnceLock<Option<PathBuf>>,
+    /// The commit the branch was at when the tool started, until it is used or the branch is moved.
+    seen: Mutex<Option<String>>,
+}
+
+/// Where the tool is run.
+pub struct Place {
+    pub store: Store,
+    /// The top of the working tree.
+    pub root: PathBuf,
+    /// Where in it the command is run.
+    pub folder: String,
+}
+
+impl Place {
+    /// The repository the current folder is in.
+    ///
+    /// # Errors
+    /// It is in none, or `git` could not be run.
+    pub fn here() -> Result<Self, String> {
+        let ask = |branch: &[&str]| {
+            Command::new("git")
+                .args(["rev-parse", "--show-toplevel", "--show-prefix"])
+                .args(["--path-format=absolute", "--git-common-dir"])
+                .args(branch)
+                .output()
+                .map_err(|e| format!("cannot run git: {e}"))
+        };
+        // WHY: starting git takes most of the time of a command, so one run says all of it. It fails where there is no branch yet.
+        let mut out = ask(&[REF])?;
+        if !out.status.success() {
+            out = ask(&[])?;
+        }
+        if !out.status.success() {
+            return Err("this is not a git repository".to_owned());
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut lines = text.lines();
+        let root = PathBuf::from(lines.next().ok_or("git rev-parse said nothing")?);
+        let folder = lines.next().unwrap_or("").to_owned();
+        let mut store = Store::new(&root);
+        if let Some(dir) = lines.next() {
+            store.common_dir = OnceLock::from(Some(PathBuf::from(dir)));
+        }
+        store.seen = Mutex::new(lines.next().map(str::to_owned));
+        Ok(Self {
+            store,
+            root,
+            folder,
+        })
+    }
 }
 
 impl Store {
@@ -120,6 +170,7 @@ impl Store {
             repo: repo.to_path_buf(),
             blobs: AtomicUsize::new(0),
             common_dir: OnceLock::new(),
+            seen: Mutex::new(None),
         }
     }
 
@@ -439,12 +490,28 @@ impl Store {
         self.revision(REF)
     }
 
+    /// The commit the branch is at, for the first read of a command: what the start of the tool saw. A change that is made on it is refused if the branch moved since.
+    pub fn first_head(&self) -> Option<String> {
+        let seen = self
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        seen.or_else(|| self.head())
+    }
+
     /// Makes the branch from what `origin` had, in a clone that has no branch of its own yet.
     ///
     /// # Errors
     /// `git` failed.
     pub fn adopt(&self) -> Result<(), String> {
-        if self.head().is_none()
+        let seen = self
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some();
+        if !seen
+            && self.head().is_none()
             && let Some(remote) = self.revision(TRACKING)
         {
             self.move_ref(&remote, None)?;
@@ -505,6 +572,11 @@ impl Store {
         if self.revision(commit).is_none() {
             return Ok(Vec::new());
         }
+        self.tree_of(commit)
+    }
+
+    /// The same for a commit that is there.
+    fn tree_of(&self, commit: &str) -> Result<Vec<Entry>, String> {
         let listing = self.git(&["ls-tree", "-r", "-z", commit], None, None)?;
         let mut entries = Vec::new();
         for record in listing.split(|b| *b == 0).filter(|r| !r.is_empty()) {
@@ -522,6 +594,37 @@ impl Store {
             });
         }
         Ok(entries)
+    }
+
+    /// What the commit `head` of the branch has: from the file `issueway-listing` of the git folder when that is of this commit, as a commit never changes.
+    ///
+    /// # Errors
+    /// `git` failed.
+    pub fn listing(&self, head: &str) -> Result<Listing, String> {
+        let file = self.common_dir().map(|dir| dir.join("issueway-listing"));
+        let kept = file
+            .as_ref()
+            .and_then(|f| std::fs::read(f).ok())
+            .and_then(|bytes| cache::decode_listing(&String::from_utf8_lossy(&bytes), head));
+        if let Some(kept) = kept {
+            return Ok(kept);
+        }
+        let entries = self.tree_of(head)?;
+        let config = entries
+            .iter()
+            .find(|e| e.path == issueway_core::config::FILE);
+        let config = match config {
+            Some(entry) => self.read(&[entry.oid.as_str()])?.join(""),
+            None => String::new(),
+        };
+        let files = entries.into_iter().map(|e| (e.oid, e.path)).collect();
+        let listing = Listing { config, files };
+        if let Some(file) = &file
+            && let Some(text) = cache::encode_listing(head, &listing)
+        {
+            Self::save_cache(file, &text);
+        }
+        Ok(listing)
     }
 
     /// The text of `issues.toml` of a commit or ref, empty when it has none.
@@ -755,6 +858,10 @@ impl Store {
     /// # Errors
     /// `git` failed, the checkout has changes of its own, or the branch is not at `old` (`conflict`).
     pub fn move_ref(&self, new: &str, old: Option<&str>) -> Result<(), String> {
+        self.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         let checkout = self.checkout()?;
         if let Some(dir) = &checkout {
             let dirty = self.text(

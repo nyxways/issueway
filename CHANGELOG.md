@@ -7,6 +7,10 @@ A change of the data format on the `issues` branch is marked **run `issueway mig
 
 ## [Unreleased]
 
+### Changed
+
+- Commands are faster in a repository with many issues, `check` also in one with many files.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added

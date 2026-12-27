@@ -78,6 +78,62 @@ pub fn decode(text: &str) -> Option<HashMap<String, Summary>> {
     }
 }
 
+/// The first line of the file with what one commit has.
+const LISTING: &str = "issueway-listing 1";
+
+/// What a commit of the branch has: the text of its `issues.toml` (empty when there is none), and every file as its blob id and its path.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Listing {
+    pub config: String,
+    pub files: Vec<(String, String)>,
+}
+
+/// The text of the file that keeps the listing of `commit`: the length of the config and the config, a line `<blob id> <path>` for each file, and the sum at the end.
+#[must_use]
+pub fn encode_listing(commit: &str, listing: &Listing) -> Option<String> {
+    let mut out = format!(
+        "{LISTING}\n{commit} {}\n{}\n",
+        listing.config.len(),
+        listing.config
+    );
+    for (oid, path) in &listing.files {
+        if path.contains('\n') {
+            return None;
+        }
+        let _ = writeln!(out, "{oid} {path}");
+    }
+    let sum = checksum(out.as_bytes());
+    let _ = writeln!(out, "end {sum:016x}");
+    Some(out)
+}
+
+/// The listing in the text of such a file, or none if it is of another commit or damaged.
+#[must_use]
+pub fn decode_listing(text: &str, commit: &str) -> Option<Listing> {
+    let rest = text.strip_prefix(LISTING)?.strip_prefix('\n')?;
+    let rest = rest.strip_prefix(commit)?.strip_prefix(' ')?;
+    let end = text.strip_suffix('\n')?.rfind('\n')? + 1;
+    let (body, sum) = text.split_at_checked(end)?;
+    let sum = sum.strip_prefix("end ")?.strip_suffix('\n')?;
+    if u64::from_str_radix(sum, 16).ok()? != checksum(body.as_bytes()) {
+        return None;
+    }
+    let (length, rest) = rest.split_once('\n')?;
+    let (config, rest) = rest.split_at_checked(length.parse().ok()?)?;
+    let files = rest.strip_prefix('\n')?.strip_suffix(text.get(end..)?)?;
+    let files = files
+        .lines()
+        .map(|line| {
+            let (oid, path) = line.split_once(' ')?;
+            Some((oid.to_owned(), path.to_owned()))
+        })
+        .collect::<Option<_>>()?;
+    Some(Listing {
+        config: config.to_owned(),
+        files,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,5 +181,31 @@ mod tests {
             assert_eq!(decode(&good.replacen(from, to, 1)), None, "{from}");
         }
         assert_eq!(decode(&format!("{good}more")), None);
+    }
+
+    #[test]
+    fn a_listing_is_read_back_for_its_commit_only() {
+        let listing = Listing {
+            config: "format = 2\nend x\n".to_owned(),
+            files: vec![
+                ("beef".to_owned(), "issues.toml".to_owned()),
+                ("0123".to_owned(), "R/open/0001-a b.md".to_owned()),
+            ],
+        };
+        for listing in [Listing::default(), listing] {
+            let good = encode_listing("abc1", &listing).unwrap_or_default();
+            assert_eq!(decode_listing(&good, "abc1"), Some(listing));
+            assert_eq!(decode_listing(&good, "abc"), None);
+            assert_eq!(decode_listing(&good, "abc2"), None);
+            for end in 0..good.len() {
+                assert_eq!(decode_listing(good.get(..end).unwrap_or(""), "abc1"), None);
+            }
+            assert_eq!(decode_listing(&format!("{good}more\n"), "abc1"), None);
+        }
+        let odd = Listing {
+            files: vec![("1".to_owned(), "a\nb".to_owned())],
+            ..Listing::default()
+        };
+        assert_eq!(encode_listing("abc1", &odd), None);
     }
 }

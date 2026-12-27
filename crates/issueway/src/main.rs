@@ -2,25 +2,9 @@
 // WHY: this is the driver; it runs git and prints to the terminal.
 #![allow(clippy::print_stdout, clippy::print_stderr, clippy::disallowed_methods)]
 
-use issueway::{commands, remote, store::Store};
+use issueway::{commands, remote, store::Place};
 use std::io::Write as _;
-use std::path::PathBuf;
-use std::process::{Command, ExitCode};
-
-/// The top folder of the working tree the command is run in, and where in it the command is run.
-fn repository() -> Result<(PathBuf, String), String> {
-    let out = Command::new("git")
-        .args(["rev-parse", "--show-toplevel", "--show-prefix"])
-        .output()
-        .map_err(|e| format!("cannot run git: {e}"))?;
-    if !out.status.success() {
-        return Err("this is not a git repository".to_owned());
-    }
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    let mut lines = text.lines();
-    let root = lines.next().ok_or("git rev-parse said nothing")?;
-    Ok((PathBuf::from(root), lines.next().unwrap_or("").to_owned()))
-}
+use std::process::ExitCode;
 
 fn fail(message: &str) -> ExitCode {
     eprintln!("{message}");
@@ -48,7 +32,7 @@ fn main() -> ExitCode {
         };
     }
     if first == Some("skill") {
-        let root = repository().ok().map(|(root, _)| root);
+        let root = Place::here().ok().map(|place| place.root);
         let args = args.into_iter().skip(1).collect();
         return match commands::skill(root.as_deref(), args) {
             Ok(output) => {
@@ -59,7 +43,11 @@ fn main() -> ExitCode {
         };
     }
     let help = matches!(first, Some("help" | "--help" | "-h"));
-    let (root, folder) = match repository() {
+    let Place {
+        store,
+        root,
+        folder,
+    } = match Place::here() {
         Ok(found) => found,
         Err(_) if help => {
             println!("{}", commands::USAGE);
@@ -67,7 +55,6 @@ fn main() -> ExitCode {
         }
         Err(message) => return fail(&message),
     };
-    let store = Store::new(&root);
     match commands::run(&store, &root, &folder, args) {
         Ok(output) => {
             // WHY: what the command has to say is out before the push, so that a caller that stops waiting has it.
