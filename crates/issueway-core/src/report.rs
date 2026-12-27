@@ -1,6 +1,6 @@
 //! The text the commands print.
 
-use crate::graph::{children, impact, progress, ready};
+use crate::graph::{Links, impact, ready};
 use crate::id::{Id, same_prefix};
 use crate::issue::{Issue, Kind, Status};
 use std::fmt::Write as _;
@@ -105,21 +105,31 @@ fn prerequisite_line(
 /// The selected issues as a tree: an issue whose parent is not selected is a root; a tracking issue shows how many issues below it are closed.
 #[must_use]
 pub fn tree(all: &[Issue], selected: &[&Issue]) -> String {
+    let links = Links::of(all);
+    let mut is_selected = vec![false; all.len()];
+    for at in selected.iter().filter_map(|i| links.at(&i.id)) {
+        is_selected.get_mut(at).into_iter().for_each(|s| *s = true);
+    }
+    let shown = |id: &Id| links.at(id).and_then(|at| is_selected.get(at)) == Some(&true);
     let mut out = String::new();
-    let roots = selected.iter().filter(|i| {
-        i.parent
-            .as_ref()
-            .is_none_or(|p| !selected.iter().any(|s| s.id.same(p)))
-    });
-    for root in roots {
-        tree_line(all, selected, root, 0, &mut out);
+    for root in selected
+        .iter()
+        .filter(|i| i.parent.as_ref().is_none_or(|p| !shown(p)))
+    {
+        tree_line(&links, &shown, root, 0, &mut out);
     }
     out
 }
 
-fn tree_line(all: &[Issue], selected: &[&Issue], issue: &Issue, depth: usize, out: &mut String) {
+fn tree_line(
+    links: &Links,
+    shown: &impl Fn(&Id) -> bool,
+    issue: &Issue,
+    depth: usize,
+    out: &mut String,
+) {
     let progress = if issue.kind == Kind::Tracking {
-        let (closed, total) = progress(all, &issue.id);
+        let (closed, total) = links.progress(&issue.id);
         format!(" [{closed}/{total}]")
     } else {
         String::new()
@@ -135,9 +145,9 @@ fn tree_line(all: &[Issue], selected: &[&Issue], issue: &Issue, depth: usize, ou
         issue.title,
         on_branch(issue)
     );
-    for child in children(all, &issue.id) {
-        if depth < 32 && selected.iter().any(|s| s.id == child.id) {
-            tree_line(all, selected, child, depth + 1, out);
+    for child in links.children(&issue.id) {
+        if depth < 32 && shown(&child.id) {
+            tree_line(links, shown, child, depth + 1, out);
         }
     }
 }

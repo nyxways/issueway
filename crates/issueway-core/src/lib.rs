@@ -15,8 +15,8 @@ pub mod skill;
 pub mod update;
 
 pub use graph::{
-    Filter, check, children, dependents, impact, is_under, next_number, prerequisites, progress,
-    ready, resolve_aliases, select, todos,
+    Filter, check, children, dependents, impact, next_number, prerequisites, progress, ready,
+    resolve_aliases, select, todos,
 };
 pub use id::{Id, is_prefix, prefix_of_folder};
 pub use issue::{Issue, Kind, Status, is_tag, parse, render, slugify, split_path};

@@ -46,7 +46,7 @@ impl fmt::Display for Id {
 /// Whether two prefixes are of one project.
 #[must_use]
 pub fn same_prefix(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
+    a == b || a.to_lowercase() == b.to_lowercase()
 }
 
 /// Whether `text` can be a prefix: letters, digits, `-` and `_`, not starting or ending with `-`.
