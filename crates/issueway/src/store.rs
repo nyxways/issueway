@@ -730,11 +730,6 @@ impl Store {
         self.blobs.load(Ordering::Relaxed)
     }
 
-    /// The file where the summaries of the blobs are kept, in the folder the worktrees of the repository share, so that all of them have it.
-    fn cache_file(&self) -> Option<PathBuf> {
-        self.common_dir().map(|dir| dir.join("issueway-cache"))
-    }
-
     /// What each of the blobs `oids` says of itself, in the same order: from the cache where it is, and by reading the blob where it is not. `tree` is every blob of the branch now; the
     /// cache keeps those and nothing else, so it does not grow with every version of every file.
     ///
@@ -744,7 +739,27 @@ impl Store {
     /// # Errors
     /// `git` failed.
     pub fn summaries(&self, oids: &[&str], tree: &[&str]) -> Result<Vec<Summary>, String> {
-        let file = self.cache_file();
+        self.kept("issueway-cache", oids, tree, cache::summarize)
+    }
+
+    /// The whole text of each of the blobs `oids`, which are every issue of the branch, kept like the summaries but in the file `issueway-texts`: only a search needs it.
+    ///
+    /// # Errors
+    /// `git` failed.
+    pub fn texts(&self, oids: &[&str]) -> Result<Vec<String>, String> {
+        let texts = self.kept("issueway-texts", oids, oids, |text| Some(text.to_owned()))?;
+        Ok(texts.into_iter().map(Option::unwrap_or_default).collect())
+    }
+
+    /// What `make` gives for each of the blobs, from the file `name` in the folder that the worktrees of the repository share, so that all of them have it.
+    fn kept(
+        &self,
+        name: &str,
+        oids: &[&str],
+        tree: &[&str],
+        make: impl Fn(&str) -> Summary,
+    ) -> Result<Vec<Summary>, String> {
+        let file = self.common_dir().map(|dir| dir.join(name));
         let mut known: HashMap<String, Summary> = file
             .as_ref()
             .and_then(|f| std::fs::read(f).ok())
@@ -758,7 +773,7 @@ impl Store {
             .collect();
         if !missing.is_empty() {
             for (oid, text) in missing.iter().zip(self.read(&missing)?) {
-                known.insert((*oid).to_owned(), cache::summarize(&text));
+                known.insert((*oid).to_owned(), make(&text));
             }
             if let Some(file) = &file {
                 let keep: HashSet<&str> =

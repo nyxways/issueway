@@ -307,7 +307,7 @@ impl<'a> Branch<'a> {
         Ok(self
             .files
             .iter()
-            .zip(self.store.read(&oids)?)
+            .zip(self.store.texts(&oids)?)
             .filter_map(|(file, text)| issueway_core::parse(&file.path, &text).ok())
             .collect())
     }

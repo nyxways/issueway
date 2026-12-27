@@ -52,6 +52,30 @@ fn a_file_is_read_once_and_a_damaged_cache_is_made_again() -> Result<(), String>
 }
 
 #[test]
+fn a_search_reads_a_text_once() -> Result<(), String> {
+    let dir = repo("texts")?;
+    for n in 0..5 {
+        new(&dir, &format!("Issue {n}"))?;
+    }
+    let store = Store::new(&dir);
+    reads(&store, &dir, "list")?;
+    assert_eq!(reads(&store, &dir, "search needle")?, 5);
+    assert_eq!(reads(&store, &dir, "search needle")?, 0);
+    let body = dir.join("body.md");
+    std::fs::write(&body, "a needle\r\nend 0\n").map_err(|e| e.to_string())?;
+    ok(&dir, "set 3 --body-file body.md")?;
+    reads(&store, &dir, "list")?;
+    // The changed file and no other.
+    assert_eq!(reads(&store, &dir, "search needle")?, 1);
+    assert!(ok(&dir, "search needle")?.starts_with("REPO-3 "));
+    let texts = dir.join(".git").join("issueway-texts");
+    let good = std::fs::read_to_string(&texts).map_err(|e| e.to_string())?;
+    std::fs::write(&texts, good.replace("needle", "noodle")).map_err(|e| e.to_string())?;
+    assert!(ok(&dir, "search needle")?.starts_with("REPO-3 "));
+    Ok(())
+}
+
+#[test]
 fn every_file_of_a_branch_larger_than_a_pipe_is_read() -> Result<(), String> {
     let dir = repo("large")?;
     let store = Store::new(&dir);
