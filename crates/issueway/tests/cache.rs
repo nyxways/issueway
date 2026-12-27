@@ -31,9 +31,12 @@ fn a_file_is_read_once_and_a_damaged_cache_is_made_again() -> Result<(), String>
     reads(&store, &dir, "list")?;
     assert_eq!(reads(&store, &dir, "list")?, 0);
     ok(&dir, "set 3 --priority 1")?;
-    // issues.toml, which is read for a new commit, and the changed file
-    assert_eq!(reads(&store, &dir, "list")?, 2);
+    // The command that changed it has put it in the cache.
     assert_eq!(reads(&store, &dir, "list")?, 0);
+    let old = git(&dir, &["rev-parse", "issues~1"])?;
+    git(&dir, &["update-ref", "refs/heads/issues", &old])?;
+    // issues.toml, which is read for another commit, and the file as it was
+    assert_eq!(reads(&Store::new(&dir), &dir, "list")?, 2);
     let cache = dir.join(".git").join("issueway-cache");
     for damaged in ["", "not a cache\n", "issueway-cache 1\nend 0\n"] {
         std::fs::write(&cache, damaged).map_err(|e| e.to_string())?;

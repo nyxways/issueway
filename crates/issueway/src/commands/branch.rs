@@ -355,14 +355,14 @@ pub(crate) fn transact<T>(
     ctx: &Ctx,
     plan: impl Fn(&Branch) -> Result<(Vec<Change>, String, T), String>,
 ) -> Result<T, String> {
-    // WHY: where in the code the change was made goes in its commit, so the files carry no record that changes with every edit.
-    let at = ctx.store.provenance()?;
+    let mut at = None;
     let mut last = String::new();
     for attempt in 0..40_u64 {
         // WHY: those that lost the race wait a little, each a different time, so that they do not meet again at once.
         std::thread::sleep(std::time::Duration::from_millis(
             attempt * 3 + u64::from(std::process::id() % 7),
         ));
+        ctx.store.prepare();
         let branch = Branch::load(ctx)?;
         format::gate(
             format::of(&branch.config_text)?,
@@ -386,6 +386,11 @@ pub(crate) fn transact<T>(
                 text: config::INITIAL.to_owned(),
             });
         }
+        // WHY: where in the code the change was made goes in its commit, so the files carry no record that changes with every edit.
+        let at = match &mut at {
+            Some(at) => at,
+            none => none.insert(ctx.store.provenance()?),
+        };
         // WHY: the commit goes on what the plan was made from; on the head of now, a change made since would be planned over.
         match ctx.store.commit_from(
             branch.head.as_deref(),

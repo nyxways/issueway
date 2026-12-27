@@ -64,6 +64,7 @@ fn git(common: &Path, args: &[&str]) -> Command {
 
 /// Runs git against the network; what it said when it did not end well.
 fn run(store: &Store, args: &[&str]) -> Result<(), String> {
+    store.rest();
     let common = store.common_dir().ok_or("no git folder")?;
     // WHY: what git says goes to a file: a helper it leaves behind would hold a pipe open and the read of it would not end.
     let said = common.join(format!(

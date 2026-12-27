@@ -9,7 +9,7 @@ A change of the data format on the `issues` branch is marked **run `issueway mig
 
 ### Changed
 
-- Commands are faster in a repository with many issues, and `check` also in one with many files.
+- Commands are faster in a repository with many issues, those that change an issue and `log` most of all, and `check` also in one with many files.
 
 ## [0.3.0] - 2026-12-27
 

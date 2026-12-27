@@ -8,6 +8,7 @@ use crate::store::BRANCH;
 use issueway_core::config::Project;
 use issueway_core::{Id, Issue, Status};
 use issueway_core::{config, github};
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::io::Read as _;
 
@@ -54,10 +55,10 @@ fn project_problems(branch: &Branch, problems: &mut Vec<String>) {
 /// Branches of working issues that are gone: a problem where this clone started the issue, else a note.
 fn gone_branches(
     ctx: &Ctx,
+    branches: &HashSet<String>,
     issues: &[Issue],
     problems: &mut Vec<String>,
-) -> Result<String, String> {
-    let branches = ctx.store.branches()?;
+) -> String {
     let mut notes = String::new();
     for issue in issues.iter().filter(|i| i.status == Status::Working) {
         let Some(name) = issue.branch.as_ref().filter(|b| !branches.contains(*b)) else {
@@ -76,7 +77,7 @@ fn gone_branches(
             );
         }
     }
-    Ok(notes)
+    notes
 }
 
 /// The issues that the comments of a file of the code name, with the lines; none when it is no text or is too large.
@@ -121,13 +122,13 @@ fn all_named(ctx: &Ctx, projects: &[Project], names: &[String]) -> Vec<Vec<(usiz
 
 fn todos(
     ctx: &Ctx,
+    files: &[String],
     branch: &Branch,
     issues: &[Issue],
     problems: &mut Vec<String>,
     named: &mut Vec<(String, u32)>,
-) -> Result<(), String> {
-    let files = ctx.store.code_files()?;
-    let found = all_named(ctx, &branch.projects, &files);
+) {
+    let found = all_named(ctx, &branch.projects, files);
     let found = files
         .iter()
         .zip(found)
@@ -152,22 +153,29 @@ fn todos(
             Some(_) => {}
         }
     }
-    Ok(())
 }
 
 pub(crate) fn check(ctx: &Ctx, args: &Args) -> Result<Output, String> {
     args.nothing_else()?;
-    let branch = Branch::load(ctx)?;
+    // WHY: most of the time git takes is its start, so both start beside the read of the issues.
+    let (branch, branches, files) = std::thread::scope(|scope| {
+        let branches = scope.spawn(|| ctx.store.branches());
+        let files = scope.spawn(|| ctx.store.code_files());
+        (Branch::load(ctx), branches.join(), files.join())
+    });
+    let branch = branch?;
     if branch.fresh {
         return Ok(Output::from(format!(
             "issues: there is no {BRANCH} branch here (issueway init, or git fetch origin); not checked\n"
         )));
     }
+    let stopped = |_| "a read of git stopped".to_owned();
+    let (branches, files) = (branches.map_err(stopped)??, files.map_err(stopped)??);
     let issues = branch.resolved();
     let mut problems = branch.problems.clone();
     project_problems(&branch, &mut problems);
     problems.extend(issueway_core::check(&issues).into_iter().map(|(_, p)| p));
-    let notes = gone_branches(ctx, &issues, &mut problems)?;
+    let notes = gone_branches(ctx, &branches, &issues, &mut problems);
     let mut named: Vec<(String, u32)> = issues
         .iter()
         .flat_map(|i| {
@@ -177,7 +185,7 @@ pub(crate) fn check(ctx: &Ctx, args: &Args) -> Result<Output, String> {
                 .map(|id| (format!("{}: it waits on", i.path()), id.number))
         })
         .collect();
-    todos(ctx, &branch, &issues, &mut problems, &mut named)?;
+    todos(ctx, &files, &branch, &issues, &mut problems, &mut named);
     let notes = notes + &gh::closed(ctx, &named, &mut problems);
     if problems.is_empty() {
         Ok(Output::from(format!(

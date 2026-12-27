@@ -10,6 +10,7 @@ use crate::store::{BRANCH, Change};
 use crate::sync;
 use issueway_core::report::SUBJECT;
 use issueway_core::{Id, Issue, Kind, Status, github, is_tag, next_number, slugify};
+use std::collections::HashSet;
 use std::path::Path;
 
 type Plan<T> = (Vec<Change>, String, T);
@@ -189,6 +190,23 @@ fn work_branch(
     worktree: Option<&str>,
 ) -> Result<String, String> {
     let store = ctx.store;
+    std::thread::scope(|scope| {
+        let branches = scope.spawn(|| store.branches());
+        let name = named_branch(ctx, branch, worktree)?;
+        let branches = branches
+            .join()
+            .map_err(|_| "the read of the branches stopped".to_owned())??;
+        usable_branch(ctx, name, &branches)
+    })
+}
+
+/// The branch the flags or the place name.
+fn named_branch(
+    ctx: &Ctx,
+    branch: Option<String>,
+    worktree: Option<&str>,
+) -> Result<String, String> {
+    let store = ctx.store;
     let name = match (branch, worktree) {
         (Some(name), _) => Some(name),
         (None, Some(path)) => {
@@ -204,22 +222,28 @@ fn work_branch(
         }
         (None, None) => store.current_branch(),
     };
-    let name =
-        name.ok_or("there is no branch here (the checkout is detached); give --branch <name>")?;
+    name.ok_or_else(|| {
+        "there is no branch here (the checkout is detached); give --branch <name>".to_owned()
+    })
+}
+
+/// The branch, if work on an issue may be on it.
+fn usable_branch(ctx: &Ctx, name: String, branches: &HashSet<String>) -> Result<String, String> {
+    let store = ctx.store;
     // WHY: many repositories work straight on the default branch; a branch for each issue is a rule a clone asks for.
-    let is_default = match store.remote_default() {
+    let is_default = || match store.remote_default() {
         Some(default) => name == default,
         None => name == "main" || name == "master",
     };
     let own_branch = store
         .config("issueway.branchPerIssue")
         .is_some_and(|v| ["true", "yes", "on", "1"].contains(&v.to_ascii_lowercase().as_str()));
-    if name == BRANCH || (own_branch && is_default) {
+    if name == BRANCH || (own_branch && is_default()) {
         return Err(format!(
             "`{name}` is not a branch to work on an issue in; make one first: git worktree add ../work -b <branch>, and run start there"
         ));
     }
-    if !store.branches()?.contains(&name) {
+    if !branches.contains(&name) {
         return Err(format!(
             "there is no branch `{name}`; make it first (git branch {name}), or give --branch a branch that exists"
         ));
@@ -463,6 +487,7 @@ pub(crate) fn edit(ctx: &Ctx, args: &Args) -> Result<Output, String> {
                 "vi".to_owned()
             }
         });
+    ctx.store.rest();
     let status = std::process::Command::new(&editor)
         .arg(&file)
         .status()

@@ -302,3 +302,42 @@ fn the_version_names_the_format_and_migrate_has_nothing_to_do_on_a_new_branch() 
     );
     Ok(())
 }
+
+#[test]
+fn log_names_the_commits_of_an_issue_and_those_made_without_the_tool() -> Result<(), String> {
+    let dir = repo("log")?;
+    new(&dir, "First")?;
+    new(&dir, "Second")?;
+    ok(&dir, "move 1 done")?;
+    let view = dir.with_file_name("view");
+    let at = view.display().to_string();
+    git(&dir, &["worktree", "add", "-q", &at, "issues"])?;
+    for (file, subject) in [
+        ("REPO/done/0001-first.md", "by hand"),
+        // The subject is as the tool writes it, and the commit is not of the tool.
+        ("REPO/open/0002-second.md", "issues: REPO-1 changed"),
+    ] {
+        let path = view.join(file);
+        let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        std::fs::write(&path, format!("{text}\nMore.\n")).map_err(|e| e.to_string())?;
+        git(&view, &["commit", "-qam", subject])?;
+    }
+    let subjects = |line: &str| -> Result<Vec<String>, String> {
+        Ok(ok(&dir, line)?
+            .lines()
+            .filter_map(|l| Some(l.splitn(3, ' ').nth(2)?.split("  [").next()?.to_owned()))
+            .collect())
+    };
+    let first = [
+        "by hand",
+        "issues: REPO-1 is done",
+        "issues: REPO-1 new, First",
+    ];
+    let second = ["issues: REPO-1 changed", "issues: REPO-2 new, Second"];
+    assert_eq!(subjects("log 1")?, first);
+    assert_eq!(subjects("log 2")?, second);
+    let kept = dir.join(".git").join("issueway-history");
+    std::fs::write(&kept, "damaged").map_err(|e| e.to_string())?;
+    assert_eq!(subjects("log 1")?, first);
+    Ok(())
+}

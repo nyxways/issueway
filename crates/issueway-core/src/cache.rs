@@ -1,6 +1,7 @@
 //! What the commands keep of a file by the id of its blob: its front matter. A blob id names its content, so what is kept is never out of date.
 
-use std::collections::HashMap;
+use crate::id::Id;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 /// The first line of the file of the cache: what is in it, and which version of the format.
@@ -134,6 +135,46 @@ pub fn decode_listing(text: &str, commit: &str) -> Option<Listing> {
     })
 }
 
+/// The first line of the file with the issues that commits changed.
+const TOUCHED: &str = "issueway-history 1";
+
+/// The text of the file that keeps which issues each commit changed: a line `<commit> <name> …` for each, and the sum at the end.
+#[must_use]
+pub fn encode_touched(touched: &BTreeMap<String, Vec<Id>>) -> String {
+    let mut out = format!("{TOUCHED}\n");
+    for (commit, ids) in touched {
+        out.push_str(commit);
+        for id in ids {
+            let _ = write!(out, " {id}");
+        }
+        out.push('\n');
+    }
+    let sum = checksum(out.as_bytes());
+    let _ = writeln!(out, "end {sum:016x}");
+    out
+}
+
+/// What such a file says, or none if it is damaged.
+#[must_use]
+pub fn decode_touched(text: &str) -> Option<BTreeMap<String, Vec<Id>>> {
+    let end = text.strip_suffix('\n')?.rfind('\n')? + 1;
+    let (body, sum) = text.split_at_checked(end)?;
+    let sum = sum.strip_prefix("end ")?.strip_suffix('\n')?;
+    if u64::from_str_radix(sum, 16).ok()? != checksum(body.as_bytes()) {
+        return None;
+    }
+    body.strip_prefix(TOUCHED)?
+        .strip_prefix('\n')?
+        .lines()
+        .map(|line| {
+            let mut words = line.split(' ');
+            let commit = words.next()?.to_owned();
+            let ids = words.map(|w| Id::parse(w, None)).collect::<Option<_>>()?;
+            Some((commit, ids))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,5 +248,22 @@ mod tests {
             ..Listing::default()
         };
         assert_eq!(encode_listing("abc1", &odd), None);
+    }
+
+    #[test]
+    fn the_issues_of_commits_are_read_back() {
+        let touched = BTreeMap::from([
+            (
+                "abc".to_owned(),
+                vec![Id::new("R", 1), Id::new("MY-APP", 20)],
+            ),
+            ("def".to_owned(), Vec::new()),
+        ]);
+        let good = encode_touched(&touched);
+        assert_eq!(decode_touched(&good), Some(touched));
+        for end in 0..good.len() {
+            assert_eq!(decode_touched(good.get(..end).unwrap_or("")), None);
+        }
+        assert_eq!(decode_touched(&good.replace("R-1", "R-2")), None);
     }
 }

@@ -117,6 +117,12 @@ pub(crate) fn show(ctx: &Ctx, number: u32, as_json: bool) -> Result<Output, Stri
 
 /// The GitHub issues `issue` names, as text to put after it and as the value of its `--json` key; none when it names none.
 pub(crate) fn linked(ctx: &Ctx, issue: &Issue) -> Option<(String, String)> {
+    // WHY: most issues name none, and to ask for the address of origin takes time.
+    if github::linked(issue, None).is_empty()
+        && !issue.refs.iter().any(|r| r.starts_with(PUBLISHED))
+    {
+        return None;
+    }
     let gh = GitHub::of(ctx.root).ok();
     let numbers = github::linked(issue, gh.as_ref().map(|g| g.repository.as_str()));
     if numbers.is_empty() {

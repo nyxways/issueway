@@ -3,15 +3,18 @@
 // WHY: this is a driver; it runs `git` and reads files.
 #![allow(clippy::disallowed_methods)]
 
+mod commit;
+mod history;
+
+use crate::git::{Object, Reader, Started};
 use issueway_core::cache::{self, Listing, Summary};
 use issueway_core::format::{self, Access};
 pub use issueway_core::merge::Change;
 use std::collections::{HashMap, HashSet};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// The branch that holds the issues and nothing else: it has no history in common with the code.
 pub const BRANCH: &str = "issues";
@@ -20,7 +23,6 @@ pub const REF: &str = "refs/heads/issues";
 pub const TRACKING: &str = "refs/remotes/origin/issues";
 /// The number of the next temporary file of this process: two commits at once in one process (threads) must not share one.
 static NEXT: AtomicU64 = AtomicU64::new(0);
-const NO_COMMIT: &str = "0000000000000000000000000000000000000000";
 
 /// Where in the code a change to an issue was made. It goes in the commit that makes the change.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,6 +57,7 @@ pub struct Entry {
 pub struct Author {
     pub name: String,
     pub email: String,
+    /// As git writes it in a commit: the seconds and the time zone.
     pub date: String,
 }
 
@@ -86,22 +89,16 @@ impl Drop for Scratch {
     }
 }
 
-/// The trailer that records which version of the tool made a commit.
-const VERSION_TRAILER: &str = "Issueway-Version:";
+/// So many blobs are asked for one by one; more are read through files.
+const FEW: usize = 32;
+const IMPORT: &[&str] = &["fast-import", "--quiet"];
+const UPDATE: &[&str] = &["update-ref", "--stdin"];
+/// The file of the summaries.
+const SUMMARIES: &str = "issueway-cache";
+const SETTINGS: &[&str] = &["config", "--list", "-z"];
 
-/// The message with the version of this tool as its last trailer, in place of one it had.
-fn with_version(message: &str) -> String {
-    let kept: Vec<&str> = message
-        .lines()
-        .filter(|l| !l.starts_with(VERSION_TRAILER))
-        .collect();
-    let kept = kept.join("\n");
-    let kept = kept.trim_end();
-    let in_trailers = kept
-        .rsplit_once("\n\n")
-        .is_some_and(|(_, last)| last.starts_with("Code-"));
-    let gap = if in_trailers { "\n" } else { "\n\n" };
-    format!("{kept}{gap}{VERSION_TRAILER} {}", env!("CARGO_PKG_VERSION"))
+fn held<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub struct Store {
@@ -113,6 +110,74 @@ pub struct Store {
     common_dir: OnceLock<Option<PathBuf>>,
     /// The commit the branch was at when the tool started, until it is used or the branch is moved.
     seen: Mutex<Option<String>>,
+    reader: Mutex<Option<Reader>>,
+    settings: OnceLock<HashMap<String, String>>,
+    early: Mutex<Option<Early>>,
+    makers: Mutex<Option<Makers>>,
+}
+
+/// What a command that changes an issue asks of git before it knows the issue.
+#[derive(Default)]
+struct Early {
+    settings: Option<Started>,
+    place: Option<PlaceRuns>,
+    commit: Option<CommitRuns>,
+}
+
+/// The runs that say where in the code a change is made, and by whom.
+struct PlaceRuns {
+    status: Started,
+    rev: Started,
+    author: Started,
+    committer: Started,
+}
+
+impl PlaceRuns {
+    fn new(repo: &Path) -> Result<Self, String> {
+        let status = [
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--untracked-files=no",
+        ];
+        Ok(Self {
+            status: Started::new(repo, &status)?,
+            rev: Started::new(repo, &["rev-parse", "--short", "--verify", "-q", "HEAD"])?,
+            author: Started::new(repo, &["var", "GIT_AUTHOR_IDENT"])?,
+            committer: Started::new(repo, &["var", "GIT_COMMITTER_IDENT"])?,
+        })
+    }
+}
+
+/// The runs that make a commit and move the branch to it.
+struct CommitRuns {
+    import: Started,
+    update: Started,
+}
+
+impl CommitRuns {
+    fn new(repo: &Path) -> Result<Self, String> {
+        Ok(Self {
+            import: Started::new(repo, IMPORT)?,
+            update: Started::new(repo, UPDATE)?,
+        })
+    }
+}
+
+/// Who makes a commit, as git writes it in one.
+#[derive(Clone)]
+struct Makers {
+    author: String,
+    committer: String,
+}
+
+impl Makers {
+    fn of(author: Started, committer: Started) -> Result<Self, String> {
+        Ok(Self {
+            author: author.text()?,
+            committer: committer.text()?,
+        })
+    }
 }
 
 /// Where the tool is run.
@@ -125,11 +190,22 @@ pub struct Place {
 }
 
 impl Place {
-    /// The repository the current folder is in.
+    /// The repository the current folder is in, for the command of this name.
     ///
     /// # Errors
     /// It is in none, or `git` could not be run.
-    pub fn here() -> Result<Self, String> {
+    pub fn here(command: Option<&str>) -> Result<Self, String> {
+        let here = Path::new(".");
+        let changes = matches!(command, Some("set" | "move" | "start"));
+        // WHY: these start beside the first question, as the command needs them whatever its answer is. One that cannot start is started again where it is used.
+        let reader = (changes || matches!(command, Some("show" | "log")))
+            .then(|| Reader::new(here).ok())
+            .flatten();
+        let early = changes.then(|| Early {
+            settings: Started::new(here, SETTINGS).ok(),
+            place: PlaceRuns::new(here).ok(),
+            commit: CommitRuns::new(here).ok(),
+        });
         let ask = |branch: &[&str]| {
             Command::new("git")
                 .args(["rev-parse", "--show-toplevel", "--show-prefix"])
@@ -155,6 +231,8 @@ impl Place {
             store.common_dir = OnceLock::from(Some(PathBuf::from(dir)));
         }
         store.seen = Mutex::new(lines.next().map(str::to_owned));
+        store.reader = Mutex::new(reader);
+        store.early = Mutex::new(early);
         Ok(Self {
             store,
             root,
@@ -171,15 +249,54 @@ impl Store {
             blobs: AtomicUsize::new(0),
             common_dir: OnceLock::new(),
             seen: Mutex::new(None),
+            reader: Mutex::new(None),
+            settings: OnceLock::new(),
+            early: Mutex::new(None),
+            makers: Mutex::new(None),
         }
     }
 
-    /// The value of a git setting, when it is set.
+    /// The object that `name` is now, or none.
+    fn object(&self, name: &str) -> Result<Option<Object>, String> {
+        let mut reader = held(&self.reader);
+        let mut running = match reader.take() {
+            Some(running) => running,
+            None => Reader::new(&self.repo)?,
+        };
+        // WHY: one that failed is not asked again.
+        let found = running.ask(name)?;
+        *reader = Some(running);
+        Ok(found)
+    }
+
+    /// Ends the runs of git that wait, so that none has a file of the repository open while another one may remove it.
+    pub fn rest(&self) {
+        held(&self.reader).take();
+        held(&self.early).take();
+    }
+
+    /// The value of a git setting that has no part with capitals of its own (a branch or a remote), when it is set.
     #[must_use]
     pub fn config(&self, key: &str) -> Option<String> {
-        self.text(&["config", "--get", key], None, None)
-            .ok()
+        let settings = self.settings.get_or_init(|| {
+            let started = held(&self.early).as_mut().and_then(|e| e.settings.take());
+            let said = started
+                .map_or_else(|| Started::new(&self.repo, SETTINGS), Ok)
+                .and_then(|run| run.finish(&[]))
+                .unwrap_or_default();
+            // The last value of a name is the one that counts, as in git.
+            said.split(|b| *b == 0)
+                .filter_map(|one| {
+                    let one = String::from_utf8_lossy(one);
+                    let (name, value) = one.split_once('\n')?;
+                    Some((name.to_owned(), value.trim().to_owned()))
+                })
+                .collect()
+        });
+        settings
+            .get(&key.to_lowercase())
             .filter(|v| !v.is_empty())
+            .cloned()
     }
 
     /// The folder of the repository that its worktrees share.
@@ -188,7 +305,6 @@ impl Store {
             .get_or_init(|| {
                 self.text(
                     &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-                    None,
                     None,
                 )
                 .ok()
@@ -203,7 +319,7 @@ impl Store {
     /// # Errors
     /// `git` failed.
     pub fn worktrees(&self) -> Result<Vec<(PathBuf, Option<String>)>, String> {
-        let list = self.text(&["worktree", "list", "--porcelain"], None, None)?;
+        let list = self.text(&["worktree", "list", "--porcelain"], None)?;
         let mut found: Vec<(PathBuf, Option<String>)> = Vec::new();
         for line in list.lines() {
             if let Some(path) = line.strip_prefix("worktree ") {
@@ -230,7 +346,6 @@ impl Store {
                 "--show-toplevel",
             ],
             None,
-            None,
         )
         .map(PathBuf::from)
     }
@@ -247,7 +362,6 @@ impl Store {
                 "refs/heads",
                 "refs/remotes",
             ],
-            None,
             None,
         )?;
         Ok(refs
@@ -269,7 +383,6 @@ impl Store {
         self.text(
             &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"],
             None,
-            None,
         )
         .ok()
         .and_then(|r| r.strip_prefix("origin/").map(str::to_owned))
@@ -278,7 +391,7 @@ impl Store {
     /// The branch checked out in the worktree the tool is run in.
     #[must_use]
     pub fn current_branch(&self) -> Option<String> {
-        self.text(&["symbolic-ref", "--short", "-q", "HEAD"], None, None)
+        self.text(&["symbolic-ref", "--short", "-q", "HEAD"], None)
             .ok()
             .filter(|b| !b.is_empty())
     }
@@ -296,7 +409,6 @@ impl Store {
                 "--others",
                 "--exclude-standard",
             ],
-            None,
             None,
         )?;
         Ok(out
@@ -322,70 +434,12 @@ impl Store {
             .is_some_and(|b| b == branch)
     }
 
-    fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new("git");
-        command.arg("-C").arg(&self.repo).args(args);
-        command
+    fn git(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<Vec<u8>, String> {
+        Started::new(&self.repo, args)?.finish(stdin.unwrap_or_default())
     }
 
-    fn finish(mut command: Command, name: &str, stdin: Option<&[u8]>) -> Result<Vec<u8>, String> {
-        command
-            .stdin(if stdin.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = command
-            .spawn()
-            .map_err(|e| format!("cannot run git: {e}"))?;
-        // WHY: git can answer while it reads, so writing all of the input before reading any output can stop both sides.
-        let writer = match (stdin, child.stdin.take()) {
-            (Some(bytes), Some(mut pipe)) => {
-                let bytes = bytes.to_vec();
-                Some(std::thread::spawn(move || pipe.write_all(&bytes)))
-            }
-            _ => None,
-        };
-        let out = child.wait_with_output().map_err(|e| format!("git: {e}"))?;
-        let written = match writer {
-            Some(thread) => thread
-                .join()
-                .map_err(|_| "git: the thread that writes its input stopped".to_owned())?,
-            None => Ok(()),
-        };
-        if out.status.success() {
-            written.map_err(|e| format!("git: {e}"))?;
-            Ok(out.stdout)
-        } else {
-            Err(format!(
-                "git {name}: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            ))
-        }
-    }
-
-    fn git(
-        &self,
-        args: &[&str],
-        stdin: Option<&[u8]>,
-        index: Option<&Path>,
-    ) -> Result<Vec<u8>, String> {
-        let mut command = self.command(args);
-        if let Some(index) = index {
-            command.env("GIT_INDEX_FILE", index);
-        }
-        Self::finish(command, args.first().copied().unwrap_or(""), stdin)
-    }
-
-    fn text(
-        &self,
-        args: &[&str],
-        stdin: Option<&[u8]>,
-        index: Option<&Path>,
-    ) -> Result<String, String> {
-        Ok(String::from_utf8_lossy(&self.git(args, stdin, index)?)
+    fn text(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<String, String> {
+        Ok(String::from_utf8_lossy(&self.git(args, stdin)?)
             .trim()
             .to_owned())
     }
@@ -395,30 +449,51 @@ impl Store {
     /// # Errors
     /// `git` could not be run.
     pub fn provenance(&self) -> Result<Provenance, String> {
-        let branch = self
-            .git(&["symbolic-ref", "--short", "-q", "HEAD"], None, None)
-            .ok()
-            .map(|b| String::from_utf8_lossy(&b).trim().to_owned())
-            .filter(|b| !b.is_empty())
-            .unwrap_or_else(|| "(detached)".to_owned());
-        let rev = self
-            .git(
-                &["rev-parse", "--short", "--verify", "-q", "HEAD"],
-                None,
-                None,
-            )
-            .ok()
-            .map(|b| String::from_utf8_lossy(&b).trim().to_owned())
-            .filter(|r| !r.is_empty())
-            .unwrap_or_else(|| "none".to_owned());
-        let dirty = !self
-            .text(
-                &["status", "--porcelain", "--untracked-files=no"],
-                None,
-                None,
-            )?
-            .is_empty();
-        Ok(Provenance { branch, rev, dirty })
+        let started = held(&self.early).as_mut().and_then(|e| e.place.take());
+        let runs = started.map_or_else(|| PlaceRuns::new(&self.repo), Ok)?;
+        let status = runs.status.text()?;
+        let (about, changed): (Vec<&str>, Vec<&str>) =
+            status.lines().partition(|line| line.starts_with('#'));
+        let at = Provenance {
+            branch: about
+                .iter()
+                .find_map(|line| line.strip_prefix("# branch.head "))
+                .unwrap_or("(detached)")
+                .to_owned(),
+            rev: runs
+                .rev
+                .text()
+                .ok()
+                .filter(|r| !r.is_empty())
+                .unwrap_or_else(|| "none".to_owned()),
+            dirty: !changed.is_empty(),
+        };
+        let makers = Makers::of(runs.author, runs.committer);
+        *held(&self.makers) = makers.ok();
+        Ok(at)
+    }
+
+    /// Who git says makes the commits of this command.
+    fn makers(&self) -> Result<Makers, String> {
+        if let Some(makers) = held(&self.makers).clone() {
+            return Ok(makers);
+        }
+        Makers::of(
+            Started::new(&self.repo, &["var", "GIT_AUTHOR_IDENT"])?,
+            Started::new(&self.repo, &["var", "GIT_COMMITTER_IDENT"])?,
+        )
+    }
+
+    /// Starts what a change asks of git, as far as it does not wait yet: `git` starts while the issues are read.
+    pub fn prepare(&self) {
+        let mut early = held(&self.early);
+        let early = early.get_or_insert_with(Early::default);
+        if early.place.is_none() && held(&self.makers).is_none() {
+            early.place = PlaceRuns::new(&self.repo).ok();
+        }
+        if early.commit.is_none() {
+            early.commit = CommitRuns::new(&self.repo).ok();
+        }
     }
 
     /// The subjects of the commits of the branch made in the last `days` days, newest first.
@@ -426,62 +501,18 @@ impl Store {
     /// # Errors
     /// `git` failed.
     pub fn subjects_since(&self, days: u32) -> Result<Vec<String>, String> {
-        if self.head().is_none() {
-            return Ok(Vec::new());
-        }
         let since = format!("--since={days}.days.ago");
-        let out = self.text(&["log", REF, "--format=%s", &since], None, None)?;
+        let out = match self.text(&["log", REF, "--format=%s", &since], None) {
+            Err(_) if self.head().is_none() => return Ok(Vec::new()),
+            out => out?,
+        };
         Ok(out.lines().map(str::to_owned).collect())
-    }
-
-    /// The commits of the branch that touched a file of one of the pathspecs, newest first, each as one line: the short hash, the date, the subject, and where in
-    /// the code it was made.
-    ///
-    /// # Errors
-    /// `git` failed.
-    pub fn history(&self, specs: &[String]) -> Result<Vec<String>, String> {
-        if self.head().is_none() {
-            return Ok(Vec::new());
-        }
-        let mut args = vec!["log", REF, "--format=%x1e%h%x1f%aI%x1f%s%x1f%b", "--"];
-        args.extend(specs.iter().map(String::as_str));
-        let out = self.text(&args, None, None)?;
-        let mut lines = Vec::new();
-        for record in out.split('\u{1e}').filter(|r| !r.trim().is_empty()) {
-            let mut parts = record.splitn(4, '\u{1f}');
-            let (hash, date, subject, body) = (
-                parts.next().unwrap_or("").trim(),
-                parts.next().unwrap_or("").trim(),
-                parts.next().unwrap_or("").trim(),
-                parts.next().unwrap_or(""),
-            );
-            let field = |name: &str| {
-                body.lines()
-                    .find_map(|l| l.strip_prefix(name))
-                    .map(|v| v.trim().to_owned())
-            };
-            let at = match (field("Code-Branch:"), field("Code-Rev:")) {
-                (Some(b), Some(r)) => format!(
-                    "{b}@{r}{}",
-                    if field("Code-Dirty:").is_some() {
-                        "+dirty"
-                    } else {
-                        ""
-                    }
-                ),
-                _ => "no record".to_owned(),
-            };
-            lines.push(format!("{hash} {date} {subject}  [{at}]"));
-        }
-        Ok(lines)
     }
 
     /// The commit a ref is at, when there is such a ref.
     #[must_use]
     pub fn revision(&self, name: &str) -> Option<String> {
-        self.text(&["rev-parse", "--verify", "--quiet", name], None, None)
-            .ok()
-            .filter(|s| !s.is_empty())
+        self.object(name).ok().flatten().map(|found| found.oid)
     }
 
     /// The commit the branch is at, or `None` before there is one.
@@ -492,11 +523,7 @@ impl Store {
 
     /// The commit the branch is at, for the first read of a command: what the start of the tool saw. A change that is made on it is refused if the branch moved since.
     pub fn first_head(&self) -> Option<String> {
-        let seen = self
-            .seen
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let seen = held(&self.seen).take();
         seen.or_else(|| self.head())
     }
 
@@ -505,11 +532,7 @@ impl Store {
     /// # Errors
     /// `git` failed.
     pub fn adopt(&self) -> Result<(), String> {
-        let seen = self
-            .seen
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some();
+        let seen = held(&self.seen).is_some();
         if !seen
             && self.head().is_none()
             && let Some(remote) = self.revision(TRACKING)
@@ -522,12 +545,8 @@ impl Store {
     /// Whether `ancestor` is `commit` or comes before it.
     #[must_use]
     pub fn is_ancestor(&self, ancestor: &str, commit: &str) -> bool {
-        self.git(
-            &["merge-base", "--is-ancestor", ancestor, commit],
-            None,
-            None,
-        )
-        .is_ok()
+        self.git(&["merge-base", "--is-ancestor", ancestor, commit], None)
+            .is_ok()
     }
 
     /// The commits that `to` has and `from` has not, oldest first.
@@ -536,11 +555,7 @@ impl Store {
     /// `git` failed.
     pub fn commits_between(&self, from: &str, to: &str) -> Result<Vec<String>, String> {
         let range = format!("{from}..{to}");
-        let out = self.text(
-            &["rev-list", "--reverse", "--first-parent", &range],
-            None,
-            None,
-        )?;
+        let out = self.text(&["rev-list", "--reverse", "--first-parent", &range], None)?;
         Ok(out.lines().map(str::to_owned).collect())
     }
 
@@ -550,8 +565,13 @@ impl Store {
     /// `git` failed.
     pub fn author_and_message(&self, commit: &str) -> Result<(Author, String), String> {
         let out = self.text(
-            &["log", "-1", "--format=%an%x1f%ae%x1f%aI%x1f%B", commit],
-            None,
+            &[
+                "log",
+                "-1",
+                "--date=raw",
+                "--format=%an%x1f%ae%x1f%ad%x1f%B",
+                commit,
+            ],
             None,
         )?;
         let mut parts = out.splitn(4, '\u{1f}');
@@ -577,7 +597,7 @@ impl Store {
 
     /// The same for a commit that is there.
     fn tree_of(&self, commit: &str) -> Result<Vec<Entry>, String> {
-        let listing = self.git(&["ls-tree", "-r", "-z", commit], None, None)?;
+        let listing = self.git(&["ls-tree", "-r", "-z", commit], None)?;
         let mut entries = Vec::new();
         for record in listing.split(|b| *b == 0).filter(|r| !r.is_empty()) {
             let record = String::from_utf8_lossy(record);
@@ -601,12 +621,7 @@ impl Store {
     /// # Errors
     /// `git` failed.
     pub fn listing(&self, head: &str) -> Result<Listing, String> {
-        let file = self.common_dir().map(|dir| dir.join("issueway-listing"));
-        let kept = file
-            .as_ref()
-            .and_then(|f| std::fs::read(f).ok())
-            .and_then(|bytes| cache::decode_listing(&String::from_utf8_lossy(&bytes), head));
-        if let Some(kept) = kept {
+        if let Some(kept) = self.kept_listing(head) {
             return Ok(kept);
         }
         let entries = self.tree_of(head)?;
@@ -619,12 +634,25 @@ impl Store {
         };
         let files = entries.into_iter().map(|e| (e.oid, e.path)).collect();
         let listing = Listing { config, files };
-        if let Some(file) = &file
-            && let Some(text) = cache::encode_listing(head, &listing)
-        {
-            Self::save_cache(file, &text);
-        }
+        self.keep_listing(head, &listing);
         Ok(listing)
+    }
+
+    fn listing_file(&self) -> Option<PathBuf> {
+        self.common_dir().map(|dir| dir.join("issueway-listing"))
+    }
+
+    fn kept_listing(&self, commit: &str) -> Option<Listing> {
+        let bytes = std::fs::read(self.listing_file()?).ok()?;
+        cache::decode_listing(&String::from_utf8_lossy(&bytes), commit)
+    }
+
+    fn keep_listing(&self, commit: &str, listing: &Listing) {
+        if let Some(file) = self.listing_file()
+            && let Some(text) = cache::encode_listing(commit, listing)
+        {
+            Self::save_cache(&file, &text);
+        }
     }
 
     /// The text of `issues.toml` of a commit or ref, empty when it has none.
@@ -632,14 +660,10 @@ impl Store {
     /// # Errors
     /// `git` failed.
     pub fn config_at(&self, commit: &str) -> Result<String, String> {
-        match self
-            .entries_at(commit)?
-            .iter()
-            .find(|e| e.path == issueway_core::config::FILE)
-        {
-            Some(entry) => Ok(self.read(&[entry.oid.as_str()])?.join("")),
-            None => Ok(String::new()),
-        }
+        let found = self.object(&format!("{commit}:{}", issueway_core::config::FILE))?;
+        Ok(found.map_or_else(String::new, |f| {
+            String::from_utf8_lossy(&f.content).into_owned()
+        }))
     }
 
     /// Refuses `access` on a commit or ref whose format this tool may not do it on.
@@ -671,6 +695,17 @@ impl Store {
             return Ok(Vec::new());
         }
         self.blobs.fetch_add(oids.len(), Ordering::Relaxed);
+        if oids.len() <= FEW {
+            return oids
+                .iter()
+                .map(|oid| {
+                    let found = self
+                        .object(oid)?
+                        .ok_or_else(|| format!("git cat-file: {oid} is missing"))?;
+                    Ok(String::from_utf8_lossy(&found.content).into_owned())
+                })
+                .collect();
+        }
         let mut request = String::new();
         for oid in oids {
             request.push_str(oid);
@@ -739,7 +774,7 @@ impl Store {
     /// # Errors
     /// `git` failed.
     pub fn summaries(&self, oids: &[&str], tree: &[&str]) -> Result<Vec<Summary>, String> {
-        self.kept("issueway-cache", oids, tree, cache::summarize)
+        self.kept(SUMMARIES, oids, tree, cache::summarize)
     }
 
     /// The whole text of each of the blobs `oids`, which are every issue of the branch, kept like the summaries but in the file `issueway-texts`: only a search needs it.
@@ -817,170 +852,5 @@ impl Store {
         let oids: Vec<&str> = entries.iter().map(|e| e.oid.as_str()).collect();
         let texts = self.read(&oids)?;
         Ok(entries.into_iter().map(|e| e.path).zip(texts).collect())
-    }
-
-    /// Makes one commit on the branch with the changes (the branch is made, from nothing, by the first). Returns false when the files are already what the changes say.
-    ///
-    /// # Errors
-    /// `git` failed, or the branch was moved by someone else in the meantime (`conflict`): read again and retry.
-    pub fn commit(&self, changes: &[Change], message: &str) -> Result<bool, String> {
-        self.commit_from(self.head().as_deref(), changes, message)
-    }
-
-    /// Commits `changes` on `old` (none: there is no branch yet) if the branch is still there.
-    ///
-    /// # Errors
-    /// `git` failed, or the branch is not at `old` (`conflict`).
-    pub fn commit_from(
-        &self,
-        old: Option<&str>,
-        changes: &[Change],
-        message: &str,
-    ) -> Result<bool, String> {
-        match self.commit_on(old, changes, message, None)? {
-            Some(new) => {
-                self.move_ref(&new, old)?;
-                Ok(true)
-            }
-            None => Ok(false),
-        }
-    }
-
-    /// Makes a commit object after `parent` and leaves the branch where it is; none when the changes change nothing.
-    ///
-    /// # Errors
-    /// `git` failed.
-    pub fn commit_on(
-        &self,
-        parent: Option<&str>,
-        changes: &[Change],
-        message: &str,
-        author: Option<&Author>,
-    ) -> Result<Option<String>, String> {
-        let git_dir = PathBuf::from(self.text(&["rev-parse", "--absolute-git-dir"], None, None)?);
-        let index = git_dir.join(format!(
-            "issueway-{}-{}.index",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let result = self.commit_with(&index, parent, changes, message, author);
-        let _ = std::fs::remove_file(&index);
-        result
-    }
-
-    /// Moves the branch from `old` (none: it does not exist) to `new`, and a checkout of it with it.
-    ///
-    /// # Errors
-    /// `git` failed, the checkout has changes of its own, or the branch is not at `old` (`conflict`).
-    pub fn move_ref(&self, new: &str, old: Option<&str>) -> Result<(), String> {
-        self.seen
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        let checkout = self.checkout()?;
-        if let Some(dir) = &checkout {
-            let dirty = self.text(
-                &["-C", &dir.display().to_string(), "status", "--porcelain"],
-                None,
-                None,
-            )?;
-            if !dirty.is_empty() {
-                return Err(format!(
-                    "the checkout of {BRANCH} at {} has changes that are not committed; commit them (git -C {0} commit -a) or discard them first",
-                    dir.display()
-                ));
-            }
-        }
-        self.git(
-            &["update-ref", REF, new, old.unwrap_or(NO_COMMIT)],
-            None,
-            None,
-        )
-        .map_err(|e| format!("conflict: the {BRANCH} branch was moved by someone else ({e})"))?;
-        if let Some(dir) = &checkout {
-            self.git(
-                &[
-                    "-C",
-                    &dir.display().to_string(),
-                    "reset",
-                    "--hard",
-                    "--quiet",
-                    new,
-                ],
-                None,
-                None,
-            )?;
-        }
-        Ok(())
-    }
-
-    /// The working tree that has the branch checked out, if there is one.
-    ///
-    /// # Errors
-    /// `git` failed.
-    pub fn checkout(&self) -> Result<Option<PathBuf>, String> {
-        Ok(self
-            .worktrees()?
-            .into_iter()
-            .find(|(_, branch)| branch.as_deref() == Some(BRANCH))
-            .map(|(path, _)| path))
-    }
-
-    fn commit_with(
-        &self,
-        index: &Path,
-        old: Option<&str>,
-        changes: &[Change],
-        message: &str,
-        author: Option<&Author>,
-    ) -> Result<Option<String>, String> {
-        let old_tree = match old {
-            Some(commit) => {
-                self.git(&["read-tree", commit], None, Some(index))?;
-                Some(self.text(&["rev-parse", &format!("{commit}^{{tree}}")], None, None)?)
-            }
-            None => None,
-        };
-        for change in changes {
-            match change {
-                Change::Write { path, text } => {
-                    let oid = self.text(
-                        &["hash-object", "-w", "--stdin"],
-                        Some(text.as_bytes()),
-                        None,
-                    )?;
-                    let entry = format!("100644,{oid},{path}");
-                    self.git(
-                        &["update-index", "--add", "--cacheinfo", &entry],
-                        None,
-                        Some(index),
-                    )?;
-                }
-                Change::Remove { path } => {
-                    self.git(
-                        &["update-index", "--force-remove", "--", path],
-                        None,
-                        Some(index),
-                    )?;
-                }
-            }
-        }
-        let tree = self.text(&["write-tree"], None, Some(index))?;
-        if old_tree.as_deref() == Some(tree.as_str()) {
-            return Ok(None);
-        }
-        let message = with_version(message);
-        let mut command = self.command(&["commit-tree", &tree, "-F", "-"]);
-        if let Some(parent) = old {
-            command.args(["-p", parent]);
-        }
-        if let Some(author) = author {
-            command
-                .env("GIT_AUTHOR_NAME", &author.name)
-                .env("GIT_AUTHOR_EMAIL", &author.email)
-                .env("GIT_AUTHOR_DATE", &author.date);
-        }
-        let out = Self::finish(command, "commit-tree", Some(message.as_bytes()))?;
-        Ok(Some(String::from_utf8_lossy(&out).trim().to_owned()))
     }
 }

@@ -32,7 +32,7 @@ fn main() -> ExitCode {
         };
     }
     if first == Some("skill") {
-        let root = Place::here().ok().map(|place| place.root);
+        let root = Place::here(None).ok().map(|place| place.root);
         let args = args.into_iter().skip(1).collect();
         return match commands::skill(root.as_deref(), args) {
             Ok(output) => {
@@ -47,7 +47,7 @@ fn main() -> ExitCode {
         store,
         root,
         folder,
-    } = match Place::here() {
+    } = match Place::here(first) {
         Ok(found) => found,
         Err(_) if help => {
             println!("{}", commands::USAGE);

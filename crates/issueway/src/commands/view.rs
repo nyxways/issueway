@@ -4,7 +4,7 @@ use super::branch::{Branch, Ctx};
 use super::{Args, Output, USAGE, github as gh};
 use issueway_core::config::Project;
 use issueway_core::report::{self, Page};
-use issueway_core::{Filter, Issue, Kind, Status, github, json};
+use issueway_core::{Filter, Id, Issue, Kind, Status, github, json};
 use std::fmt::Write as _;
 
 const PAGE: usize = 40;
@@ -243,7 +243,12 @@ pub(crate) fn stat(ctx: &Ctx, mut args: Args) -> Result<Output, String> {
         None => 7,
     };
     args.nothing_else()?;
-    let branch = Branch::load(ctx)?;
+    let (branch, subjects) = std::thread::scope(|scope| {
+        let subjects = scope.spawn(|| ctx.store.subjects_since(days));
+        (Branch::load(ctx), subjects.join())
+    });
+    let branch = branch?;
+    let subjects = subjects.map_err(|_| "the read of the commits stopped".to_owned())??;
     let scope = branch.scope(&args)?;
     let issues = branch.resolved();
     let shown = issueway_core::select(
@@ -253,7 +258,7 @@ pub(crate) fn stat(ctx: &Ctx, mut args: Args) -> Result<Output, String> {
             ..Filter::default()
         },
     );
-    let recent = report::recent(&ctx.store.subjects_since(days)?, scope.as_deref());
+    let recent = report::recent(&subjects, scope.as_deref());
     let problems = branch.problems.len() + issueway_core::check(&issues).len();
     let mut out = report::stat(&issues, &shown, recent, days, problems);
     out.push_str(&priorities(&branch));
@@ -298,12 +303,9 @@ pub(crate) fn log(ctx: &Ctx, args: &Args) -> Result<Output, String> {
     let branch = Branch::load(ctx)?;
     let id = branch.find(target, &args.projects)?;
     let issue = branch.full(&id)?;
-    let specs: Vec<String> = std::iter::once(&issue.id)
-        .chain(&issue.aliases)
-        .map(|i| format!(":(glob){}/*/{:04}-*.md", i.prefix, i.number))
-        .collect();
+    let names: Vec<&Id> = std::iter::once(&issue.id).chain(&issue.aliases).collect();
     let mut out = String::new();
-    for line in ctx.store.history(&specs)? {
+    for line in ctx.store.history(&names)? {
         let _ = writeln!(out, "{line}");
     }
     Ok(Output::from(out))
