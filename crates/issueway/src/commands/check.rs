@@ -5,9 +5,11 @@
 use super::branch::{Branch, Ctx};
 use super::{Args, Output, github as gh};
 use crate::store::BRANCH;
-use issueway_core::{Issue, Status};
+use issueway_core::config::Project;
+use issueway_core::{Id, Issue, Status};
 use issueway_core::{config, github};
 use std::fmt::Write as _;
+use std::io::Read as _;
 
 /// A file of the code that is larger than this is not looked through.
 const LARGEST: u64 = 1 << 20;
@@ -77,6 +79,46 @@ fn gone_branches(
     Ok(notes)
 }
 
+/// The issues that the comments of a file of the code name, with the lines; none when it is no text or is too large.
+fn named_in(ctx: &Ctx, projects: &[Project], name: &str) -> Vec<(usize, Id)> {
+    let mut bytes = Vec::new();
+    // WHY: the size is asked of the open file, as to look a path up twice takes twice as long.
+    let read = std::fs::File::open(ctx.root.join(name)).and_then(|mut file| {
+        let about = file.metadata()?;
+        if about.is_file() && about.len() <= LARGEST {
+            file.read_to_end(&mut bytes)?;
+        }
+        Ok(())
+    });
+    let Some(text) = read.ok().and_then(|()| std::str::from_utf8(&bytes).ok()) else {
+        return Vec::new();
+    };
+    let folder = name.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let bare =
+        config::project_at(projects, folder).map_or(config::ROOT_PREFIX, |p| p.prefix.as_str());
+    issueway_core::todos(text, bare)
+}
+
+/// Reads the files on several threads, as most of the time is the wait for the system; what they name is in the order of the files.
+fn all_named(ctx: &Ctx, projects: &[Project], names: &[String]) -> Vec<Vec<(usize, Id)>> {
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let size = names.len().div_ceil(threads).max(1);
+    let read = |part: &[String]| -> Vec<Vec<(usize, Id)>> {
+        part.iter().map(|n| named_in(ctx, projects, n)).collect()
+    };
+    let read = &read;
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = names
+            .chunks(size)
+            .map(|part| (part, scope.spawn(move || read(part))))
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|(part, thread)| thread.join().unwrap_or_else(|_| read(part)))
+            .collect()
+    })
+}
+
 fn todos(
     ctx: &Ctx,
     branch: &Branch,
@@ -84,36 +126,30 @@ fn todos(
     problems: &mut Vec<String>,
     named: &mut Vec<(String, u32)>,
 ) -> Result<(), String> {
-    for name in ctx.store.code_files()? {
-        let path = ctx.root.join(&name);
-        if std::fs::metadata(&path).map_or(true, |m| !m.is_file() || m.len() > LARGEST) {
+    let files = ctx.store.code_files()?;
+    let found = all_named(ctx, &branch.projects, &files);
+    let found = files
+        .iter()
+        .zip(found)
+        .flat_map(|(name, ids)| ids.into_iter().map(move |(line, id)| (name, line, id)));
+    for (name, line, id) in found {
+        if github::is_github(&id) {
+            named.push((format!("{name}:{line}: TODO names"), id.number));
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let folder = name.rsplit_once('/').map_or("", |(folder, _)| folder);
-        let bare = config::project_at(&branch.projects, folder)
-            .map_or(config::ROOT_PREFIX, |p| p.prefix.as_str());
-        for (line, id) in issueway_core::todos(&text, bare) {
-            if github::is_github(&id) {
-                named.push((format!("{name}:{line}: TODO names"), id.number));
-                continue;
-            }
-            let found = issues
-                .iter()
-                .find(|i| i.id.same(&id))
-                .or_else(|| issues.iter().find(|i| i.is_named(&id)));
-            match found {
-                None => problems.push(format!(
-                    "{name}:{line}: TODO names #{id}, which does not exist"
-                )),
-                Some(i) if i.status.closed() => problems.push(format!(
-                    "{name}:{line}: TODO names #{id}, which is {}",
-                    i.status.folder()
-                )),
-                Some(_) => {}
-            }
+        let issue = issues
+            .iter()
+            .find(|i| i.id.same(&id))
+            .or_else(|| issues.iter().find(|i| i.is_named(&id)));
+        match issue {
+            None => problems.push(format!(
+                "{name}:{line}: TODO names #{id}, which does not exist"
+            )),
+            Some(i) if i.status.closed() => problems.push(format!(
+                "{name}:{line}: TODO names #{id}, which is {}",
+                i.status.folder()
+            )),
+            Some(_) => {}
         }
     }
     Ok(())
