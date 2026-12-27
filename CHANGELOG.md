@@ -7,9 +7,21 @@ A change of the data format on the `issues` branch is marked **run `issueway mig
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-27
+
 ### Changed
 
 - Commands are faster in a repository with many issues, those that change an issue and `log` most of all, and `check` also in one with many files.
+
+### Commits
+
+#### Performance
+
+- core: follow links by place and not by name (54e6678)
+- check: read the files of the code on several threads (80f5376)
+- store: start git once for a command that lists issues (0f72d1b)
+- search: keep the texts of the issues (4a1bfb8)
+- store: start git at once and make a commit with one run (dd2d918)
 
 ## [0.3.0] - 2026-12-27
 
